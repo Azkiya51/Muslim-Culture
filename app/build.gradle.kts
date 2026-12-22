@@ -11,7 +11,7 @@ android {
 
     defaultConfig {
         applicationId = "lat.pam.muslimculture"
-        minSdk = 27
+        minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"
