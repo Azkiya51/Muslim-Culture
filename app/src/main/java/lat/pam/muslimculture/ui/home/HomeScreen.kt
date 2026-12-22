@@ -28,11 +28,88 @@ import lat.pam.muslimculture.core.theme.*
 import lat.pam.muslimculture.data.model.PrayerSchedule
 import lat.pam.muslimculture.data.model.PrayerType
 import lat.pam.muslimculture.data.model.StreakSummary
+import lat.pam.muslimculture.ui.location.LocationPermissionControl
+import androidx.compose.ui.platform.LocalContext
+import lat.pam.muslimculture.data.model.UserLocation
+import lat.pam.muslimculture.data.local.preferences.LocationPreferences
+import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.io.IOException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.retryWhen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen() {
     var selectedNavIndex by remember { mutableIntStateOf(0) }
+
+    val context = LocalContext.current
+
+    val locationPreferences = remember(context) {
+        LocationPreferences(context)
+    }
+
+    var savedLocation by remember {
+        mutableStateOf<UserLocation?>(null)
+    }
+
+    var isReadingLocation by remember {
+        mutableStateOf(true)
+    }
+
+    var locationReadError by remember {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(locationPreferences) {
+
+        locationPreferences.savedLocation
+            .retryWhen { cause, _ ->
+
+                if (cause is IOException) {
+
+                    locationReadError = true
+                    isReadingLocation = false
+
+                    delay(3000L)
+
+                    true
+
+                } else {
+                    false
+                }
+            }
+            .collect { location ->
+
+                savedLocation = location
+                isReadingLocation = false
+                locationReadError = false
+            }
+    }
+
+    var nowMillis by remember {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+
+    LaunchedEffect(Unit) {
+
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val zone = savedLocation?.let {
+        ZoneId.of(it.zoneId)
+    } ?: ZoneId.systemDefault()
+
+    val localDate = Instant.ofEpochMilli(nowMillis)
+        .atZone(zone)
+        .toLocalDate()
 
     var streak by remember {
         mutableStateOf(
@@ -45,15 +122,24 @@ fun HomeScreen() {
         )
     }
 
-    var schedules by remember {
+    var schedules by remember(
+        savedLocation?.latitude,
+        savedLocation?.longitude,
+        savedLocation?.zoneId,
+        localDate
+    ) {
+
         mutableStateOf(
-            listOf(
-                PrayerSchedule(PrayerType.SUBUH, 0L, "04:12 WIB", isCheckedIn = true, isOnTime = true, isCongregation = false),
-                PrayerSchedule(PrayerType.DZUHUR, 0L, "11:50 WIB", isCheckedIn = true, isOnTime = false, isCongregation = true),
-                PrayerSchedule(PrayerType.ASHAR, 0L, "15:18 WIB", isCheckedIn = false),
-                PrayerSchedule(PrayerType.MAGHRIB, 0L, "18:04 WIB", isCheckedIn = false),
-                PrayerSchedule(PrayerType.ISYA, 0L, "19:16 WIB", isCheckedIn = false)
-            )
+            savedLocation?.let { location ->
+
+                runCatching {
+                    PrayerTimeCalculator.calculate(
+                        location,
+                        localDate
+                    )
+                }.getOrDefault(emptyList())
+
+            } ?: emptyList<PrayerSchedule>()
         )
     }
 
@@ -62,7 +148,26 @@ fun HomeScreen() {
     var isJamaSafarChecked by remember { mutableStateOf(false) }
 
     val completedCount = schedules.count { it.isCheckedIn }
-    val nextPrayer = schedules.firstOrNull { !it.isCheckedIn }
+    val nextPrayer = schedules.firstOrNull {
+        it.timeMillis > nowMillis
+    }
+
+    val checkInPrayer = schedules.lastOrNull {
+        it.timeMillis <= nowMillis && !it.isCheckedIn
+    }
+
+    val remainingSeconds = nextPrayer?.let {
+        ((it.timeMillis - nowMillis) / 1000)
+            .coerceAtLeast(0L)
+    } ?: 0L
+
+    val countdown = String.format(
+        Locale.US,
+        "%02d:%02d:%02d",
+        remainingSeconds / 3600,
+        (remainingSeconds % 3600) / 60,
+        remainingSeconds % 60
+    )
 
     Scaffold(
         containerColor = Color(0xFFF8FAFC),
@@ -118,14 +223,38 @@ fun HomeScreen() {
                             LocationPinIcon(tint = RoyalBluePrimary)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Bandung, ID",
+                                text = when {
+
+                                    isReadingLocation ->
+                                        "Memuat lokasi..."
+
+                                    savedLocation != null ->
+                                        savedLocation?.locationName
+                                            ?: String.format(
+                                                Locale.US,
+                                                "%.4f, %.4f",
+                                                savedLocation!!.latitude,
+                                                savedLocation!!.longitude
+                                            )
+
+                                    locationReadError ->
+                                        "Gagal memuat lokasi"
+
+                                    else ->
+                                        "Lokasi belum tersedia"
+                                },
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = DeepNavyText
                             )
                         }
                         Text(
-                            text = "10 Jumadil Akhir 1448 H",
+                            text = localDate.format(
+                                DateTimeFormatter.ofPattern(
+                                    "d MMMM yyyy",
+                                    Locale.forLanguageTag("id-ID")
+                                )
+                            ),
                             fontSize = 12.sp,
                             color = MutedSlateText,
                             modifier = Modifier.padding(start = 22.dp)
@@ -142,6 +271,10 @@ fun HomeScreen() {
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LocationPermissionControl()
 
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -218,7 +351,7 @@ fun HomeScreen() {
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text(
-                                    text = nextPrayer?.formattedTime ?: "Selesai",
+                                    text = nextPrayer?.formattedTime ?: "--:--",
                                     color = PureWhite,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -230,7 +363,20 @@ fun HomeScreen() {
                         Spacer(modifier = Modifier.height(6.dp))
 
                         Text(
-                            text = "${nextPrayer?.type?.displayName ?: "Isya"} dalam 01:24:15",
+                            text = when {
+
+                                savedLocation == null ->
+                                    "Atur lokasi terlebih dahulu"
+
+                                schedules.isEmpty() ->
+                                    "Jadwal belum tersedia"
+
+                                nextPrayer == null ->
+                                    "Jadwal hari ini berakhir"
+
+                                else ->
+                                    "${nextPrayer.type.displayName} dalam $countdown"
+                            },
                             color = PureWhite,
                             fontSize = 23.sp,
                             fontWeight = FontWeight.Bold
@@ -248,7 +394,11 @@ fun HomeScreen() {
                         Spacer(modifier = Modifier.height(16.dp))
 
                         Button(
-                            onClick = { selectedPrayerForCheckIn = nextPrayer ?: schedules[2] },
+                            enabled = checkInPrayer != null,
+
+                            onClick = {
+                                selectedPrayerForCheckIn = checkInPrayer
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = PureWhite,
                                 contentColor = RoyalBluePrimary
@@ -317,6 +467,22 @@ fun HomeScreen() {
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
+                }
+            }
+
+            if (schedules.isEmpty()) {
+
+                item {
+
+                    Text(
+                        text = if (savedLocation == null) {
+                            "Atur lokasi untuk menampilkan jadwal shalat."
+                        } else {
+                            "Jadwal shalat tidak dapat dihitung."
+                        },
+                        color = MutedSlateText,
+                        fontSize = 13.sp
+                    )
                 }
             }
 
