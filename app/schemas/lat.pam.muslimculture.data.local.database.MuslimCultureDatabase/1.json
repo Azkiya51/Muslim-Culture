@@ -1,0 +1,207 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "062354dc8d6949b79951705f0308d5a6",
+    "entities": [
+      {
+        "tableName": "prayer_check_ins",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `prayerDate` TEXT NOT NULL, `prayerType` TEXT NOT NULL, `scheduledAtMillis` INTEGER NOT NULL, `checkedInAtMillis` INTEGER NOT NULL, `zoneId` TEXT NOT NULL, `isOnTime` INTEGER NOT NULL, `isCongregation` INTEGER NOT NULL, `jamaType` TEXT, `updatedAtMillis` INTEGER NOT NULL, `isSynced` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `prayerDate`, `prayerType`))",
+        "fields": [
+          {
+            "fieldPath": "profileId",
+            "columnName": "profileId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prayerDate",
+            "columnName": "prayerDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prayerType",
+            "columnName": "prayerType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scheduledAtMillis",
+            "columnName": "scheduledAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "checkedInAtMillis",
+            "columnName": "checkedInAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zoneId",
+            "columnName": "zoneId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOnTime",
+            "columnName": "isOnTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isCongregation",
+            "columnName": "isCongregation",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "jamaType",
+            "columnName": "jamaType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSynced",
+            "columnName": "isSynced",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "profileId",
+            "prayerDate",
+            "prayerType"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_prayer_check_ins_profileId_isSynced",
+            "unique": false,
+            "columnNames": [
+              "profileId",
+              "isSynced"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_prayer_check_ins_profileId_isSynced` ON `${TABLE_NAME}` (`profileId`, `isSynced`)"
+          }
+        ]
+      },
+      {
+        "tableName": "prayer_schedules",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `prayerDate` TEXT NOT NULL, `prayerType` TEXT NOT NULL, `scheduledAtMillis` INTEGER NOT NULL, `zoneId` TEXT NOT NULL, `locationKey` TEXT NOT NULL, `calculatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `prayerDate`, `prayerType`))",
+        "fields": [
+          {
+            "fieldPath": "profileId",
+            "columnName": "profileId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prayerDate",
+            "columnName": "prayerDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prayerType",
+            "columnName": "prayerType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "scheduledAtMillis",
+            "columnName": "scheduledAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zoneId",
+            "columnName": "zoneId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "locationKey",
+            "columnName": "locationKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "calculatedAtMillis",
+            "columnName": "calculatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "profileId",
+            "prayerDate",
+            "prayerType"
+          ]
+        }
+      },
+      {
+        "tableName": "streak_states",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `dailyOrangeStreak` INTEGER NOT NULL, `onTimeBlueStreak` INTEGER NOT NULL, `lastFinalizedPrayerDate` TEXT, `updatedAtMillis` INTEGER NOT NULL, `isSynced` INTEGER NOT NULL, PRIMARY KEY(`profileId`))",
+        "fields": [
+          {
+            "fieldPath": "profileId",
+            "columnName": "profileId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dailyOrangeStreak",
+            "columnName": "dailyOrangeStreak",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "onTimeBlueStreak",
+            "columnName": "onTimeBlueStreak",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastFinalizedPrayerDate",
+            "columnName": "lastFinalizedPrayerDate",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "updatedAtMillis",
+            "columnName": "updatedAtMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSynced",
+            "columnName": "isSynced",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "profileId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '062354dc8d6949b79951705f0308d5a6')"
+    ]
+  }
+}
