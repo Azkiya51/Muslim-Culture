@@ -10,6 +10,7 @@ import java.time.ZoneId
 
 class PrayerRepository(
     private val database: MuslimCultureDatabase
+
 ) {
     private val checkInDao = database.prayerCheckInDao()
     private val scheduleDao = database.prayerScheduleDao()
@@ -187,5 +188,14 @@ class PrayerRepository(
             checkIn.jamaType == null ||
                     checkIn.jamaType in setOf("TAQDIM", "TAKHIR")
         )
+    }
+
+    suspend fun getAllCheckIns(
+        profileId: String
+    ): List<PrayerCheckInEntity> {
+
+        require(profileId.isNotBlank())
+
+        return checkInDao.getAllByProfile(profileId)
     }
 }
