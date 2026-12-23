@@ -21,7 +21,9 @@ enum class OrangeStreakRecoveryStatus {
     MISSING_DAY_CONTEXT,
     MISSING_OR_INVALID_SCHEDULE,
     PREVIOUS_DAY_PENDING,
-    BATCH_LIMIT_REACHED
+    BATCH_LIMIT_REACHED,
+    UDZUR_ACTIVE,
+    UNKNOWN_UDZUR_HISTORY
 }
 
 data class OrangeStreakRecoveryResult(
