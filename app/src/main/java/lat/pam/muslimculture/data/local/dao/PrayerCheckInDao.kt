@@ -1,0 +1,74 @@
+package lat.pam.muslimculture.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+import lat.pam.muslimculture.data.local.entity.PrayerCheckInEntity
+
+@Dao
+interface PrayerCheckInDao {
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(checkIn: PrayerCheckInEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertBatch(checkIns: List<PrayerCheckInEntity>)
+
+    @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE profileId = :profileId
+        AND prayerDate = :prayerDate
+        ORDER BY scheduledAtMillis ASC
+    """)
+    fun observeByDate(
+        profileId: String,
+        prayerDate: String
+    ): Flow<List<PrayerCheckInEntity>>
+
+    @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE profileId = :profileId
+        AND prayerDate = :prayerDate
+        ORDER BY scheduledAtMillis ASC
+    """)
+    suspend fun getByDate(
+        profileId: String,
+        prayerDate: String
+    ): List<PrayerCheckInEntity>
+
+    @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE profileId = :profileId
+        AND prayerDate BETWEEN :startDate AND :endDate
+        ORDER BY prayerDate ASC, scheduledAtMillis ASC
+    """)
+    fun observeHistory(
+        profileId: String,
+        startDate: String,
+        endDate: String
+    ): Flow<List<PrayerCheckInEntity>>
+
+    @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE profileId = :profileId
+        AND prayerDate = :prayerDate
+        AND prayerType = :prayerType
+        LIMIT 1
+    """)
+    suspend fun findCheckIn(
+        profileId: String,
+        prayerDate: String,
+        prayerType: String
+    ): PrayerCheckInEntity?
+
+    @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE profileId = :profileId AND isSynced = 0
+        ORDER BY updatedAtMillis ASC
+    """)
+    suspend fun getPendingSync(
+        profileId: String
+    ): List<PrayerCheckInEntity>
+}

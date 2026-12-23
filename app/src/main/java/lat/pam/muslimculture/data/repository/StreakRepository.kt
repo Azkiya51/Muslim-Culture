@@ -1,0 +1,52 @@
+package lat.pam.muslimculture.data.repository
+
+import androidx.room.withTransaction
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.local.entity.StreakStateEntity
+
+class StreakRepository(
+    private val database: MuslimCultureDatabase
+) {
+    private val streakDao = database.streakStateDao()
+
+    fun observeState(profileId: String) =
+        streakDao.observeState(profileId)
+
+    suspend fun getState(
+        profileId: String
+    ): StreakStateEntity {
+        require(profileId.isNotBlank())
+
+        return streakDao.getState(profileId)
+            ?: StreakStateEntity(
+                profileId = profileId,
+                updatedAtMillis = 0L
+            )
+    }
+
+    suspend fun updateState(
+        profileId: String,
+        transform: (StreakStateEntity) -> StreakStateEntity
+    ): StreakStateEntity {
+
+        require(profileId.isNotBlank())
+
+        return database.withTransaction {
+            val current = getState(profileId)
+            val updated = transform(current)
+
+            require(updated.profileId == profileId)
+            require(updated.dailyOrangeStreak >= 0)
+            require(updated.onTimeBlueStreak >= 0)
+
+            val result = updated.copy(
+                updatedAtMillis = System.currentTimeMillis(),
+                isSynced = false
+            )
+
+            streakDao.upsert(result)
+
+            result
+        }
+    }
+}
