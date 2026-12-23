@@ -34,6 +34,11 @@ import androidx.compose.ui.platform.LocalContext
 import lat.pam.muslimculture.data.model.UserLocation
 import lat.pam.muslimculture.data.local.preferences.LocationPreferences
 import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
+import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
+import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.CancellationException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -45,7 +50,7 @@ import kotlinx.coroutines.flow.retryWhen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
     var selectedNavIndex by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
@@ -121,6 +126,23 @@ fun HomeScreen() {
                 isSafarActive = false
             )
         )
+    }
+
+    // MC-13 and the alarm gate use the same persistent device/profile setting.
+    val alarmController = remember(context) { PrayerAlarmCoordinator.get(context) }
+    val alarmProfileId by alarmController.activeProfileId.collectAsState()
+    LaunchedEffect(alarmProfileId) {
+        try {
+            alarmController.preferences.observePreferences(alarmProfileId).collect { prefs ->
+                if (streak.isUdzurActive != prefs.isUdzurActive) {
+                    streak = streak.copy(isUdzurActive = prefs.isUdzurActive)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // UdzurModeToggle presents its own storage error.
+        }
     }
 
     // Calculate once per location/date; ticking the countdown does not recalculate.
@@ -289,6 +311,8 @@ fun HomeScreen() {
                         shape = RoundedCornerShape(12.dp),
                         color = SoftIceBlue,
                         modifier = Modifier.size(40.dp)
+                            .semantics { contentDescription = "Pengaturan alarm" }
+                            .clickable(onClick = onOpenAlarmSettings)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             BellVectorIcon(tint = RoyalBluePrimary)
@@ -302,27 +326,16 @@ fun HomeScreen() {
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                UdzurModeToggle(
+                    profileId = alarmProfileId,
+                    preferencesRepository = alarmController.preferences
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
-                        selected = streak.isUdzurActive,
-                        onClick = { streak = streak.copy(isUdzurActive = !streak.isUdzurActive) },
-                        label = {
-                            Text(
-                                text = "❄ Mode Udzur",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        shape = RoundedCornerShape(50),
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = PureWhite,
-                            selectedContainerColor = LightSkyCard,
-                            labelColor = DeepNavyText,
-                            selectedLabelColor = RoyalBluePrimary
-                        )
-                    )
                     FilterChip(
                         selected = streak.isSafarActive,
                         onClick = { streak = streak.copy(isSafarActive = !streak.isSafarActive) },
