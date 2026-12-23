@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -122,40 +123,63 @@ fun HomeScreen() {
         )
     }
 
-    var schedules by remember(
+    // Calculate once per location/date; ticking the countdown does not recalculate.
+    val scheduleResult = remember(
         savedLocation?.latitude,
         savedLocation?.longitude,
         savedLocation?.zoneId,
         localDate
     ) {
+        savedLocation?.let { location ->
+            runCatching {
+                PrayerTimeCalculator.timeline(location, localDate)
+            }
+        }
+    }
+    val timeline = scheduleResult?.getOrNull()
+    var showTomorrow by rememberSaveable { mutableStateOf(false) }
 
-        mutableStateOf(
-            savedLocation?.let { location ->
-
-                runCatching {
-                    PrayerTimeCalculator.calculate(
-                        location,
-                        localDate
-                    )
-                }.getOrDefault(emptyList())
-
-            } ?: emptyList<PrayerSchedule>()
+    // Preserve the existing demo check-in state by local date and prayer type.
+    // Persistent check-in/streak integration remains with the team's use cases.
+    var localCheckIns by remember {
+        mutableStateOf<Map<Pair<java.time.LocalDate, PrayerType>, PrayerSchedule>>(emptyMap())
+    }
+    val schedules = timeline?.today?.prayers.orEmpty().map { prayer ->
+        val checkIn = localCheckIns[localDate to prayer.type]
+        if (checkIn == null) prayer else prayer.copy(
+            isCheckedIn = checkIn.isCheckedIn,
+            isOnTime = checkIn.isOnTime,
+            isCongregation = checkIn.isCongregation,
+            isJama = checkIn.isJama
         )
     }
+    val visibleSchedules = if (showTomorrow) {
+        timeline?.tomorrow?.prayers.orEmpty()
+    } else {
+        schedules
+    }
+    val visibleDate = if (showTomorrow) localDate.plusDays(1) else localDate
 
-    var selectedPrayerForCheckIn by remember { mutableStateOf<PrayerSchedule?>(null) }
+    var selectedPrayerForCheckIn by remember(timeline?.locationKey) {
+        mutableStateOf<PrayerSchedule?>(null)
+    }
     var isBerjamaahSelected by remember { mutableStateOf(true) }
     var isJamaSafarChecked by remember { mutableStateOf(false) }
 
     val completedCount = schedules.count { it.isCheckedIn }
-    val nextPrayer = schedules.firstOrNull {
-        it.timeMillis > nowMillis
+    val prayerStatus = timeline?.statusAt(nowMillis)
+    val nextOccurrence = prayerStatus?.next
+    val nextPrayer = nextOccurrence?.schedule
+    val activeOccurrence = prayerStatus?.active
+    val checkInPrayer = activeOccurrence?.let { occurrence ->
+        val key = occurrence.date to occurrence.schedule.type
+        if (localCheckIns[key]?.isCheckedIn == true) null else occurrence.schedule
     }
-
-    val checkInPrayer = schedules.lastOrNull {
-        it.timeMillis <= nowMillis && !it.isCheckedIn
+    LaunchedEffect(checkInPrayer?.timeMillis) {
+        if (selectedPrayerForCheckIn?.timeMillis != checkInPrayer?.timeMillis) {
+            selectedPrayerForCheckIn = null
+        }
     }
-
     val remainingSeconds = nextPrayer?.let {
         ((it.timeMillis - nowMillis) / 1000)
             .coerceAtLeast(0L)
@@ -372,7 +396,10 @@ fun HomeScreen() {
                                     "Jadwal belum tersedia"
 
                                 nextPrayer == null ->
-                                    "Jadwal hari ini berakhir"
+                                    "Jadwal berikutnya belum tersedia"
+
+                                nextOccurrence?.date == localDate.plusDays(1) ->
+                                    "${nextPrayer.type.displayName} besok dalam $countdown"
 
                                 else ->
                                     "${nextPrayer.type.displayName} dalam $countdown"
@@ -385,7 +412,13 @@ fun HomeScreen() {
                         Spacer(modifier = Modifier.height(4.dp))
 
                         Text(
-                            text = "Jaga Api Biru dengan check-in maksimal 15 menit setelah adzan.",
+                            text = when {
+                                timeline == null -> "Jadwal aktif belum tersedia."
+                                activeOccurrence == null -> "Tidak ada waktu shalat aktif."
+                                activeOccurrence.date < localDate ->
+                                    "Waktu aktif: ${activeOccurrence.schedule.type.displayName} (kemarin)"
+                                else -> "Waktu aktif: ${activeOccurrence.schedule.type.displayName}"
+                            },
                             color = LightSkyCard.copy(alpha = 0.9f),
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp
@@ -450,7 +483,7 @@ fun HomeScreen() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Jadwal Shalat Hari Ini",
+                        text = if (showTomorrow) "Jadwal Shalat Esok" else "Jadwal Shalat Hari Ini",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = DeepNavyText
@@ -460,7 +493,7 @@ fun HomeScreen() {
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "$completedCount/5 Selesai",
+                            text = if (showTomorrow) "${visibleSchedules.size} waktu" else "$completedCount/5 Selesai",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = RoyalBluePrimary,
@@ -470,7 +503,36 @@ fun HomeScreen() {
                 }
             }
 
-            if (schedules.isEmpty()) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !showTomorrow,
+                        onClick = { showTomorrow = false },
+                        label = { Text("Hari ini") }
+                    )
+                    FilterChip(
+                        selected = showTomorrow,
+                        onClick = { showTomorrow = true },
+                        label = { Text("Esok") }
+                    )
+                }
+                Text(
+                    text = visibleDate.format(
+                        DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.forLanguageTag("id-ID"))
+                    ),
+                    color = MutedSlateText,
+                    fontSize = 12.sp
+                )
+                if (timeline != null) {
+                    Text(
+                        text = "Metode kandidat Kemenag · menunggu validasi tim",
+                        color = MutedSlateText,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            if (visibleSchedules.isEmpty()) {
 
                 item {
 
@@ -478,7 +540,7 @@ fun HomeScreen() {
                         text = if (savedLocation == null) {
                             "Atur lokasi untuk menampilkan jadwal shalat."
                         } else {
-                            "Jadwal shalat tidak dapat dihitung."
+                            "Jadwal tidak dapat dihitung. Periksa koordinat, zona waktu, atau parameter metode."
                         },
                         color = MutedSlateText,
                         fontSize = 13.sp
@@ -486,13 +548,13 @@ fun HomeScreen() {
                 }
             }
 
-            items(schedules) { item ->
-                val isCurrentNext = item.type == nextPrayer?.type
+            items(visibleSchedules) { item ->
+                val isCurrentNext = item.timeMillis == nextPrayer?.timeMillis
                 MockupPrayerRow(
                     schedule = item,
                     isHighlighted = isCurrentNext,
                     onRowClick = {
-                        if (!item.isCheckedIn) {
+                        if (!showTomorrow && item.timeMillis == checkInPrayer?.timeMillis && !item.isCheckedIn) {
                             selectedPrayerForCheckIn = item
                         }
                     }
@@ -657,17 +719,18 @@ fun HomeScreen() {
                 }
 
                 Button(
+                    enabled = target.timeMillis == checkInPrayer?.timeMillis,
                     onClick = {
-                        schedules = schedules.map {
-                            if (it.type == target.type) {
-                                it.copy(
-                                    isCheckedIn = true,
-                                    isOnTime = true,
-                                    isCongregation = isBerjamaahSelected,
-                                    isJama = isJamaSafarChecked
-                                )
-                            } else it
-                        }
+                        val targetDate = Instant.ofEpochMilli(target.timeMillis)
+                            .atZone(zone).toLocalDate()
+                        localCheckIns = localCheckIns + (
+                            (targetDate to target.type) to target.copy(
+                                isCheckedIn = true,
+                                isOnTime = true,
+                                isCongregation = isBerjamaahSelected,
+                                isJama = isJamaSafarChecked
+                            )
+                        )
                         streak = streak.copy(onTimeBlueStreak = streak.onTimeBlueStreak + 1)
                         selectedPrayerForCheckIn = null
                     },
