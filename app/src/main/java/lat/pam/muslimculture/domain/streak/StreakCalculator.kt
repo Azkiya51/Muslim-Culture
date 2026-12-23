@@ -9,9 +9,15 @@ class StreakCalculator {
         const val ON_TIME_WINDOW_MILLIS = 30 * 60 * 1000L
     }
 
-    fun isCheckInOnTime(adzanTimeMillis: Long, checkInTimeMillis: Long): Boolean {
-        val diff = checkInTimeMillis - adzanTimeMillis
-        return diff in 0..ON_TIME_WINDOW_MILLIS
+    fun isCheckInOnTime(
+        adzanTimeMillis: Long,
+        checkInTimeMillis: Long
+    ): Boolean {
+
+        return BlueStreakCalculator.isCheckInOnTime(
+            adzanTimeMillis = adzanTimeMillis,
+            checkInTimeMillis = checkInTimeMillis
+        )
     }
 
     fun calculateNextStreak(

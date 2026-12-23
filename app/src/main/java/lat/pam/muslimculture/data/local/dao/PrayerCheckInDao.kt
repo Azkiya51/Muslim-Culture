@@ -71,4 +71,13 @@ interface PrayerCheckInDao {
     suspend fun getPendingSync(
         profileId: String
     ): List<PrayerCheckInEntity>
+
+    @Query("""
+    SELECT * FROM prayer_check_ins
+    WHERE profileId = :profileId
+    ORDER BY prayerDate ASC, scheduledAtMillis ASC
+""")
+    suspend fun getAllByProfile(
+        profileId: String
+    ): List<PrayerCheckInEntity>
 }
