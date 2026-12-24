@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "959555192897",
+    "project_id": "muslim-culture-dev",
+    "storage_bucket": "muslim-culture-dev.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:959555192897:android:9d334ae909555cf62f5ec0",
+        "android_client_info": {
+          "package_name": "lat.pam.muslimculture"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDe6VvUhDXr1g1RsMmyh0Ul1IzMu9uWIAc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
