@@ -1,13 +1,16 @@
+
 package lat.pam.muslimculture.ui.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.repository.FirestoreSyncRepository
@@ -39,7 +42,7 @@ class UserViewModel(
 
     private fun observeAuthState() {
         viewModelScope.launch {
-            userRepository.observeAuthState().collect { user ->
+            userRepository.observeAuthState().collectLatest { user ->
                 _uiState.update {
                     it.copy(
                         currentUser = user,
@@ -57,6 +60,12 @@ class UserViewModel(
                         firebaseUid = user?.uid
                     )
 
+                    currentCoroutineContext().ensureActive()
+
+                    if (userRepository.currentUser?.uid != user?.uid) {
+                        return@collectLatest
+                    }
+
                     _uiState.update {
                         it.copy(
                             profileId = profileId,
@@ -65,24 +74,38 @@ class UserViewModel(
                     }
 
                     if (user != null) {
-                        syncPendingData(profileId)
+                        syncPendingData(
+                            profileId = profileId,
+                            expectedUid = user.uid
+                        )
                     }
                 } catch (exception: CancellationException) {
                     throw exception
                 } catch (exception: Exception) {
-                    _uiState.update {
-                        it.copy(
-                            isIdentityReady = false,
-                            errorMessage = exception.localizedMessage
-                                ?: "Gagal memuat identitas pengguna."
-                        )
+                    currentCoroutineContext().ensureActive()
+
+                    if (userRepository.currentUser?.uid == user?.uid) {
+                        _uiState.update {
+                            it.copy(
+                                isIdentityReady = false,
+                                errorMessage = exception.localizedMessage
+                                    ?: "Gagal memuat identitas pengguna."
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    private suspend fun syncPendingData(profileId: String) {
+    private suspend fun syncPendingData(
+        profileId: String,
+        expectedUid: String
+    ) {
+        if (userRepository.currentUser?.uid != expectedUid) {
+            return
+        }
+
         _uiState.update {
             it.copy(
                 isSyncing = true,
@@ -92,7 +115,16 @@ class UserViewModel(
         }
 
         try {
-            val summary = firestoreSyncRepository.syncPendingData(profileId)
+            val summary = firestoreSyncRepository.syncPendingData(
+                profileId = profileId,
+                expectedUid = expectedUid
+            )
+
+            currentCoroutineContext().ensureActive()
+
+            if (userRepository.currentUser?.uid != expectedUid) {
+                return
+            }
 
             _uiState.update {
                 it.copy(
@@ -104,12 +136,22 @@ class UserViewModel(
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            _uiState.update {
-                it.copy(
-                    isSyncing = false,
-                    syncErrorMessage = exception.localizedMessage
-                        ?: "Sinkronisasi data gagal."
-                )
+            currentCoroutineContext().ensureActive()
+
+            if (userRepository.currentUser?.uid == expectedUid) {
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        syncErrorMessage = exception.localizedMessage
+                            ?: "Sinkronisasi data gagal."
+                    )
+                }
+            }
+        } finally {
+            if (userRepository.currentUser?.uid == expectedUid) {
+                _uiState.update {
+                    it.copy(isSyncing = false)
+                }
             }
         }
     }
