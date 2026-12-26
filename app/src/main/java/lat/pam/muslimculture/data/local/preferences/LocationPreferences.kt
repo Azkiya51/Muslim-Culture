@@ -2,6 +2,7 @@
 package lat.pam.muslimculture.data.local.preferences
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -12,10 +13,13 @@ private val Context.locationDataStore by preferencesDataStore(
     name = "location_preferences"
 )
 
-class LocationPreferences(context: Context) {
+class LocationPreferences(
+    context: Context,
+    injectedDataStore: DataStore<Preferences>? = null
+) {
 
-    private val dataStore =
-        context.applicationContext.locationDataStore
+    private val dataStore: DataStore<Preferences> =
+        injectedDataStore ?: context.applicationContext.locationDataStore
 
     private object Keys {
         val LATITUDE = doublePreferencesKey("latitude")

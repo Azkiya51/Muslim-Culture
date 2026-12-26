@@ -31,14 +31,19 @@ import lat.pam.muslimculture.data.model.PrayerType
 import lat.pam.muslimculture.data.model.StreakSummary
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import lat.pam.muslimculture.data.model.UserLocation
 import lat.pam.muslimculture.data.local.preferences.LocationPreferences
 import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
+import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
 import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
 import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.repository.PrayerRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -50,7 +55,10 @@ import kotlinx.coroutines.flow.retryWhen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
+fun HomeScreen(
+    profileId: String,
+    onOpenAlarmSettings: () -> Unit = {}
+) {
     var selectedNavIndex by remember { mutableIntStateOf(0) }
 
     val context = LocalContext.current
@@ -117,7 +125,7 @@ fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
         .atZone(zone)
         .toLocalDate()
 
-    var streak by remember {
+    var streak by remember(profileId) {
         mutableStateOf(
             StreakSummary(
                 dailyOrangeStreak = 14,
@@ -130,10 +138,9 @@ fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
 
     // MC-13 and the alarm gate use the same persistent device/profile setting.
     val alarmController = remember(context) { PrayerAlarmCoordinator.get(context) }
-    val alarmProfileId by alarmController.activeProfileId.collectAsState()
-    LaunchedEffect(alarmProfileId) {
+    LaunchedEffect(profileId) {
         try {
-            alarmController.preferences.observePreferences(alarmProfileId).collect { prefs ->
+            alarmController.preferences.observePreferences(profileId).collect { prefs ->
                 if (streak.isUdzurActive != prefs.isUdzurActive) {
                     streak = streak.copy(isUdzurActive = prefs.isUdzurActive)
                 }
@@ -159,11 +166,38 @@ fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
         }
     }
     val timeline = scheduleResult?.getOrNull()
+    val prayerStore = remember(context) {
+        PrayerScheduleStore(
+            PrayerRepository(MuslimCultureDatabase.getInstance(context))
+        )
+    }
+    var scheduleStorageError by remember(profileId, timeline) {
+        mutableStateOf(false)
+    }
+    var scheduleStorageReady by remember(profileId, timeline) {
+        mutableStateOf(false)
+    }
+    var retryStorage by remember(profileId, timeline) { mutableIntStateOf(0) }
+    LaunchedEffect(profileId, timeline, retryStorage) {
+        val calculated = timeline ?: return@LaunchedEffect
+        scheduleStorageError = false
+        scheduleStorageReady = false
+        try {
+            withContext(Dispatchers.IO) {
+                prayerStore.save(profileId, calculated)
+            }
+            scheduleStorageReady = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            scheduleStorageError = true
+        }
+    }
     var showTomorrow by rememberSaveable { mutableStateOf(false) }
 
     // Preserve the existing demo check-in state by local date and prayer type.
     // Persistent check-in/streak integration remains with the team's use cases.
-    var localCheckIns by remember {
+    var localCheckIns by remember(profileId) {
         mutableStateOf<Map<Pair<java.time.LocalDate, PrayerType>, PrayerSchedule>>(emptyMap())
     }
     val schedules = timeline?.today?.prayers.orEmpty().map { prayer ->
@@ -182,7 +216,7 @@ fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
     }
     val visibleDate = if (showTomorrow) localDate.plusDays(1) else localDate
 
-    var selectedPrayerForCheckIn by remember(timeline?.locationKey) {
+    var selectedPrayerForCheckIn by remember(profileId, timeline?.locationKey) {
         mutableStateOf<PrayerSchedule?>(null)
     }
     var isBerjamaahSelected by remember { mutableStateOf(true) }
@@ -327,7 +361,7 @@ fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 UdzurModeToggle(
-                    profileId = alarmProfileId,
+                    profileId = profileId,
                     preferencesRepository = alarmController.preferences
                 )
 
@@ -537,6 +571,18 @@ fun HomeScreen(onOpenAlarmSettings: () -> Unit = {}) {
                     fontSize = 12.sp
                 )
                 if (timeline != null) {
+                    if (scheduleStorageError) {
+                        Text(
+                            text = "Jadwal dihitung, tetapi gagal disimpan secara lokal.",
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp
+                        )
+                        TextButton(onClick = { retryStorage++ }) {
+                            Text("Coba simpan kembali")
+                        }
+                    } else if (!scheduleStorageReady) {
+                        Text("Menyimpan jadwal...", fontSize = 12.sp)
+                    }
                     Text(
                         text = "Metode kandidat Kemenag · menunggu validasi tim",
                         color = MutedSlateText,

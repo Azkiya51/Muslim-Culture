@@ -114,8 +114,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val uiState by userViewModel.uiState.collectAsState()
             val activeAlarmProfile by alarms.activeProfileId.collectAsState()
+            val profileId = uiState.profileId
             val identityReady = uiState.isIdentityReady &&
-                uiState.profileId != null && uiState.profileId == activeAlarmProfile
+                profileId != null && profileId == activeAlarmProfile
             var showAlarmSettings by rememberSaveable(uiState.profileId) {
                 mutableStateOf(false)
             }
@@ -215,8 +216,11 @@ class MainActivity : ComponentActivity() {
                             Box(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                if (identityReady) {
-                                    HomeScreen(onOpenAlarmSettings = { showAlarmSettings = true })
+                                if (identityReady && profileId != null) {
+                                    HomeScreen(
+                                        profileId = profileId,
+                                        onOpenAlarmSettings = { showAlarmSettings = true }
+                                    )
                                     if (showAlarmSettings) {
                                         AlarmPreferencesScreen(onDismiss = {
                                             showAlarmSettings = false

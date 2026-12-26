@@ -247,5 +247,35 @@ If the device is unavailable, report these rows as NOT RUN.
 - [ ] HomeScreen integration coordination
 - [ ] Confirm PR #36 integration into develop
 
+## Regression Testing After Develop Merge
+
+Device:
+- Model: Samsung SM-A566B
+- Android: 17
+- API Level: 37
+
+Automated testing:
+- assembleDebug: PASSED
+- testDebugUnitTest: PASSED
+- Instrumentation tests: 5/5 PASSED
+
+Exact alarm permission testing:
+- Permission denied: PASSED
+- Inexact alarm fallback: PASSED
+- Permission restored: PASSED
+- Exact alarm scheduling restored: PASSED
+
+Alarm timing test:
+- Prayer: Ashar
+- Scheduled time: 15:20:00
+- Actual notification post request: 15:20:01
+- Delay: 1.5 seconds
+- Proposed tolerance: 60 seconds
+- Result: PASSED
+
+Pending coordination:
+- Persistent check-in and HomeScreen integration
+  with Fahad.
+
 Do not request re-review as complete until actual evidence is recorded and
 the maintainer confirms the dependency integration.

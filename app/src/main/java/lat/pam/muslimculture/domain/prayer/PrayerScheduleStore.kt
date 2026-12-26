@@ -17,7 +17,7 @@ class PrayerScheduleStore(private val repository: PrayerRepository) {
         require(profileId.isNotBlank())
         require(calculatedAtMillis > 0L)
         for (day in listOf(timeline.yesterday, timeline.today, timeline.tomorrow)) {
-            repository.saveSchedules(day.prayers.map { prayer ->
+            val entities = day.prayers.map { prayer ->
                 PrayerScheduleEntity(
                     profileId = profileId,
                     prayerDate = day.date.toString(),
@@ -27,7 +27,14 @@ class PrayerScheduleStore(private val repository: PrayerRepository) {
                     locationKey = day.locationKey,
                     calculatedAtMillis = calculatedAtMillis
                 )
-            })
+            }
+            // The primary key in MC-02 omits locationKey. Preserve an existing
+            // historical timetable instead of rewriting yesterday after travel.
+            if (day.date == timeline.yesterday.date) {
+                repository.saveSchedulesIfMissing(entities)
+            } else {
+                repository.saveSchedules(entities)
+            }
         }
     }
 }
