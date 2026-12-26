@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,18 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import lat.pam.muslimculture.core.theme.DeepNavyText
-import lat.pam.muslimculture.core.theme.MutedSlateText
-import lat.pam.muslimculture.core.theme.PureWhite
-import lat.pam.muslimculture.core.theme.RoyalBluePrimary
-import lat.pam.muslimculture.core.theme.SoftIceBlue
 
 @Composable
 fun AuthScreen(
@@ -48,7 +43,8 @@ fun AuthScreen(
         isRegister: Boolean,
         onResult: (String?) -> Unit
     ) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    allowCancel: Boolean = true
 ) {
     var isRegister by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -60,7 +56,8 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SoftIceBlue),
+            .background(MaterialTheme.colorScheme.background)
+            .imePadding(),
         contentAlignment = Alignment.Center
     ) {
         Surface(
@@ -68,7 +65,7 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .padding(24.dp),
             shape = RoundedCornerShape(24.dp),
-            color = PureWhite,
+            color = MaterialTheme.colorScheme.surface,
             shadowElevation = 6.dp
         ) {
             Column(
@@ -82,7 +79,7 @@ fun AuthScreen(
                     text = "Muslim Culture",
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
-                    color = RoyalBluePrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -93,7 +90,7 @@ fun AuthScreen(
                     } else {
                         "Selamat datang kembali"
                     },
-                    color = MutedSlateText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp
                 )
 
@@ -103,7 +100,7 @@ fun AuthScreen(
                     text = if (isRegister) "Daftar Akun" else "Masuk",
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    color = DeepNavyText
+                    color = MaterialTheme.colorScheme.onSurface
                 )
 
                 Spacer(modifier = Modifier.height(20.dp))
@@ -210,13 +207,14 @@ fun AuthScreen(
                     enabled = !isLoading,
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RoyalBluePrimary
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     )
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.height(22.dp),
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onPrimary,
                             strokeWidth = 2.dp
                         )
                     } else {
@@ -244,20 +242,47 @@ fun AuthScreen(
                         } else {
                             "Belum punya akun? Daftar"
                         },
-                        color = RoyalBluePrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
-                TextButton(
-                    onClick = onCancel,
-                    enabled = !isLoading
-                ) {
-                    Text(
-                        text = "Kembali ke aplikasi",
-                        color = MutedSlateText
-                    )
+                if (allowCancel) {
+                    TextButton(
+                        onClick = onCancel,
+                        enabled = !isLoading
+                    ) {
+                        Text(
+                            text = "Kembali ke aplikasi",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Senja Login - Light",
+    widthDp = 390,
+    heightDp = 844,
+    showBackground = true
+)
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Senja Login - Dark",
+    widthDp = 390,
+    heightDp = 844,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun RequiredAuthPreview() {
+    lat.pam.muslimculture.core.theme.SenjaTheme {
+        AuthScreen(
+            onSubmit = { _, _, _, _ -> },
+            onCancel = {},
+            allowCancel = false
+        )
     }
 }

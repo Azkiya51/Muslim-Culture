@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,7 +49,7 @@ import lat.pam.muslimculture.domain.alarm.PrayerAlarmNotifications
 import lat.pam.muslimculture.ui.alarm.AlarmPreferencesScreen
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserViewModel
-import lat.pam.muslimculture.ui.home.HomeScreen
+import lat.pam.muslimculture.ui.navigation.MuslimCultureApp
 
 class MainActivity : ComponentActivity() {
     private val alarms by lazy { PrayerAlarmCoordinator.get(this) }
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         configureFirebaseEmulatorIfDebug()
 
@@ -88,7 +90,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 userViewModel.uiState
                     .map { state ->
-                        state.profileId.takeIf { state.isIdentityReady }
+                        state.profileId.takeIf { state.isIdentityReady && state.currentUser != null && state.profileId == state.currentUser.uid }
                     }
                     .distinctUntilChanged()
                     .collectLatest { profileId ->
@@ -114,130 +116,21 @@ class MainActivity : ComponentActivity() {
         setContent {
             val uiState by userViewModel.uiState.collectAsState()
             val activeAlarmProfile by alarms.activeProfileId.collectAsState()
-            val profileId = uiState.profileId
-            val identityReady = uiState.isIdentityReady &&
-                profileId != null && profileId == activeAlarmProfile
-            var showAlarmSettings by rememberSaveable(uiState.profileId) {
-                mutableStateOf(false)
+
+            val account = if (
+                uiState.currentUser != null &&
+                uiState.profileId != activeAlarmProfile
+            ) {
+                uiState.copy(isIdentityReady = false)
+            } else {
+                uiState
             }
 
-            var isAuthScreenOpen by remember {
-                mutableStateOf(false)
-            }
-
-            if (uiState.currentUser != null) {
-                isAuthScreenOpen = false
-            }
-
-            MaterialTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (
-                        isAuthScreenOpen &&
-                        uiState.currentUser == null
-                    ) {
-                        AuthScreen(
-                            onSubmit = { email, password, isRegister, onResult ->
-                                userViewModel.authenticate(
-                                    email = email,
-                                    password = password,
-                                    isRegister = isRegister,
-                                    onResult = onResult
-                                )
-                            },
-                            onCancel = {
-                                isAuthScreenOpen = false
-                            }
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = 16.dp,
-                                        vertical = 10.dp
-                                    ),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (uiState.currentUser != null) {
-                                    Text(
-                                        text = uiState.currentUser?.email
-                                            ?: "Pengguna"
-                                    )
-
-                                    Button(
-                                        onClick = {
-                                            userViewModel.logout()
-                                        }
-                                    ) {
-                                        Text("Logout")
-                                    }
-                                } else {
-                                    Text("Muslim Culture")
-
-                                    Button(
-                                        onClick = {
-                                            isAuthScreenOpen = true
-                                        }
-                                    ) {
-                                        Text("Masuk")
-                                    }
-                                }
-                            }
-
-                            if (uiState.isSyncing) {
-                                Text(
-                                    text = "Menyinkronkan data...",
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp,
-                                        vertical = 4.dp
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-
-                            uiState.syncErrorMessage?.let { message ->
-                                Text(
-                                    text = "Sinkronisasi gagal: $message",
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp,
-                                        vertical = 4.dp
-                                    ),
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                if (identityReady && profileId != null) {
-                                    HomeScreen(
-                                        profileId = profileId,
-                                        onOpenAlarmSettings = { showAlarmSettings = true }
-                                    )
-                                    if (showAlarmSettings) {
-                                        AlarmPreferencesScreen(onDismiss = {
-                                            showAlarmSettings = false
-                                        })
-                                    }
-                                } else {
-                                    Text(
-                                        text = uiState.errorMessage
-                                            ?: "Memuat identitas profil...",
-                                        modifier = Modifier.align(Alignment.Center)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            MuslimCultureApp(
+                account = account,
+                onAuthenticate = userViewModel::authenticate,
+                onLogout = userViewModel::logout
+            )
         }
     }
 
@@ -247,7 +140,7 @@ class MainActivity : ComponentActivity() {
         if (::userViewModel.isInitialized) {
             lifecycleScope.launch {
                 val profile = userViewModel.uiState.value
-                if (profile.isIdentityReady && profile.profileId != null &&
+                if (profile.currentUser != null && profile.isIdentityReady && profile.profileId != null &&
                     profile.profileId == alarms.activeProfileId.value
                 ) {
                     alarms.refresh()
