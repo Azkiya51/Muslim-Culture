@@ -415,8 +415,6 @@ class FirestoreSyncRepositoryTest {
                     }
                 )
 
-                // Tangkap exception di dalam child coroutine.
-                // Dengan begitu, exception tidak membatalkan runBlocking.
                 val syncJob = async {
                     runCatching {
                         repository.syncPendingData(
@@ -426,22 +424,18 @@ class FirestoreSyncRepositoryTest {
                     }
                 }
 
-                // Tunggu sampai upload benar-benar sedang berlangsung.
                 uploadStarted.await()
 
-                // Ganti sesi dari akun pertama ke akun kedua.
                 auth.signOut()
                 val secondUid = createAccount()
 
                 assertFalse(firstUid == secondUid)
                 assertEquals(secondUid, auth.currentUser?.uid)
 
-                // Lepaskan operasi upload yang sebelumnya ditahan.
                 finishUpload.complete(true)
 
                 val syncResult = syncJob.await()
 
-                // Sinkronisasi harus gagal karena akun berubah.
                 assertTrue(
                     "Sinkronisasi seharusnya gagal setelah akun berubah.",
                     syncResult.isFailure
@@ -458,7 +452,6 @@ class FirestoreSyncRepositoryTest {
                     syncError!!.message!!.contains("akun berubah")
                 )
 
-                // Data milik akun pertama harus tetap pending.
                 val pendingCheckIns =
                     prayerRepository.getPendingSync(firstUid)
 
@@ -475,12 +468,12 @@ class FirestoreSyncRepositoryTest {
         @JvmStatic
         fun configureFirebaseEmulators() {
             FirebaseAuth.getInstance().useEmulator(
-                "127.0.0.1",
+                "10.0.2.2",
                 9099
             )
 
             FirebaseFirestore.getInstance().useEmulator(
-                "127.0.0.1",
+                "10.0.2.2",
                 8080
             )
         }

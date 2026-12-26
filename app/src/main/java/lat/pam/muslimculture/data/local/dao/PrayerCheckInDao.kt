@@ -74,6 +74,13 @@ interface PrayerCheckInDao {
     ): List<PrayerCheckInEntity>
 
     @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE isSynced = 0
+        ORDER BY updatedAtMillis ASC
+    """)
+    fun observeAllPendingSync(): Flow<List<PrayerCheckInEntity>>
+
+    @Query("""
         UPDATE prayer_check_ins
         SET isSynced = 1
         WHERE profileId = :profileId

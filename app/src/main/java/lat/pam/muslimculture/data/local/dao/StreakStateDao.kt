@@ -41,6 +41,12 @@ interface StreakStateDao {
     ): StreakStateEntity?
 
     @Query("""
+        SELECT * FROM streak_states
+        WHERE isSynced = 0
+    """)
+    fun observeAllPendingSync(): Flow<List<StreakStateEntity>>
+
+    @Query("""
         UPDATE streak_states
         SET isSynced = 1
         WHERE profileId = :profileId
