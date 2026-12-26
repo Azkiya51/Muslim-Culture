@@ -1,4 +1,7 @@
 package lat.pam.muslimculture.ui.navigation
+import androidx.compose.runtime.key
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.Box
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
@@ -46,6 +49,57 @@ fun MuslimCultureApp(
     onLogout: () -> Unit = {}
 ) {
     SenjaTheme {
+        if (account != null) {
+            when {
+                !account.isAuthStateKnown -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                    return@SenjaTheme
+                }
+
+                account.currentUser == null -> {
+                    if (onAuthenticate != null) {
+                        AuthScreen(
+                            onSubmit = onAuthenticate,
+                            onCancel = {},
+                            allowCancel = false
+                        )
+                    } else {
+                        Text("Autentikasi tidak tersedia.")
+                    }
+                    return@SenjaTheme
+                }
+
+                !account.isIdentityReady ||
+                    account.profileId != account.currentUser.uid -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            if (account.errorMessage == null) {
+                                CircularProgressIndicator()
+                                Text("Menyiapkan akun...")
+                            } else {
+                                Text(account.errorMessage)
+                                TextButton(onClick = onLogout) {
+                                    Text("Keluar akun")
+                                }
+                            }
+                        }
+                    }
+                    return@SenjaTheme
+                }
+            }
+        }
+
+        key(account?.currentUser?.uid) {
         var tab by rememberSaveable { mutableStateOf(AppRoute.HOME.name) }
         var overlay by rememberSaveable { mutableStateOf<String?>(null) }
         var authFromSettings by rememberSaveable { mutableStateOf(false) }
@@ -76,7 +130,7 @@ fun MuslimCultureApp(
                     if (route == AppRoute.HOME) {
                         HomeScreen(
                             profileId = account?.profileId?.takeIf {
-                                account?.isIdentityReady == true
+                                account.isIdentityReady == true
                             },
                             onSettings = {
                                 overlay = AppRoute.SETTINGS.name
@@ -138,12 +192,12 @@ fun MuslimCultureApp(
                                     Text("Akun Muslim Culture", style = MaterialTheme.typography.titleMedium)
                                     Text("Autentikasi menunggu integrasi Firebase. Tidak ada kredensial yang dikumpulkan.")
                                 }
-                                else -> Unit
                             }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

@@ -43,7 +43,8 @@ fun AuthScreen(
         isRegister: Boolean,
         onResult: (String?) -> Unit
     ) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    allowCancel: Boolean = true
 ) {
     var isRegister by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -245,14 +246,16 @@ fun AuthScreen(
                     )
                 }
 
-                TextButton(
-                    onClick = onCancel,
-                    enabled = !isLoading
-                ) {
-                    Text(
-                        text = "Kembali ke aplikasi",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (allowCancel) {
+                    TextButton(
+                        onClick = onCancel,
+                        enabled = !isLoading
+                    ) {
+                        Text(
+                            text = "Kembali ke aplikasi",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
