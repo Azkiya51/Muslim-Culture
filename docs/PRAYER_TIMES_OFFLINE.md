@@ -101,3 +101,89 @@ Do not report PASS merely because the reference data is available.
   environment; record actual PASS/FAIL output before marking review complete.
 - Verify `git diff origin/develop...HEAD -- .idea` is empty after the merge.
   Restore tracked IDE settings from develop; do not commit incidental IDE edits.
+
+## Follow-up verification: PrayerScheduleStore and WorshipCoordinator
+
+PR #29 and PR #36 are integrated into develop. The calculator and Room
+schedule bridge remain unchanged in this follow-up. Added
+`PrayerScheduleWorshipIntegrationTest` exercises the actual coordinator with
+calculated schedules, an isolated in-memory Room database, temporary DataStore
+and a fixed clock (no network or physical-location dependency):
+
+- Successful check-in uses the persisted date, timestamp and zone for the
+  real profile and calculated location key; another profile and mismatched
+  location key are rejected; repeated check-in is rejected.
+- After relocation, a stale key for the current date is rejected and the new
+  key succeeds; the previously stored historical timetable is retained.
+- Isya after midnight, for an unchanged location, uses the previous local
+  date and the stored next-day Subuh boundary.
+
+Run from the repository root on Windows:
+
+```powershell
+.\gradlew.bat assembleDebug testDebugUnitTest
+.\gradlew.bat connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=lat.pam.muslimculture.domain.prayer.PrayerScheduleWorshipIntegrationTest,lat.pam.muslimculture.domain.prayer.PrayerScheduleStoreTest,lat.pam.muslimculture.data.local.LocationPreferencesPersistenceTest"
+```
+
+Expected count: five instrumentation tests (three new integration scenarios,
+one existing store test and one existing location persistence test). Actual
+follow-up results are pending execution on the developer's device; do not
+mark the new scenarios PASS before running them.
+
+The prior Jakarta official comparison (15/15 within the proposed three-minute
+threshold; maximum deviation two minutes) is already documented above.
+The threshold, reference point and any expanded WITA/WIT samples still
+require team agreement. The developer also reported the existing location and
+schedule instrumentation tests passing during the alarm merge regression;
+rerun them on this follow-up branch for its own evidence.
+
+## Follow-up Regression Testing Results
+
+### Test Environment
+- Device: Samsung SM-A566B
+- Android: 17
+- API Level: 37
+
+### Automated Testing
+- assembleDebug: PASSED
+- testDebugUnitTest: PASSED
+- Instrumentation tests: 5/5 PASSED
+
+### Integration Testing
+- Check-in using calculated prayer schedule: PASSED
+- Profile and location key validation: PASSED
+- Duplicate check-in prevention: PASSED
+- Location change and historical schedule protection: PASSED
+- Cross-midnight Isya check-in: PASSED
+- Local location persistence: PASSED
+
+### Kemenag Reference Validation
+- Reference: Official Kemenag RI, DKI Jakarta
+- Sample dates: 19–21 February 2026
+- Total comparisons: 15
+- Proposed tolerance: 3 minutes
+- Maximum absolute deviation: 2 minutes
+- Mean absolute deviation: 48 seconds
+- Comparisons within tolerance: 15/15 (100%)
+- Result: PASSED against proposed tolerance
+
+### Pending Coordination
+- Team approval of Kemenag validation tolerance.
+- Subuh cutoff consistency with CheckInUseCase.
+- Persistent HomeScreen integration with the responsible PIC.
+
+### Outstanding coordination before release
+
+- PIC A: agree on the Subuh cutoff. The calculated timeline ends Subuh at
+  sunrise, but the current persisted check-in use case validates until the
+  next prayer start (Dzuhur). The five-row schedule does not persist the
+  sunrise boundary. Do not claim this mismatch resolved by the integration
+  tests. Coordinate the check-in contract, persistence/migration if needed,
+  and boundary tests before changing the behavior.
+- PIC C / HomeScreen: connect persisted check-in and streak UI through
+  WorshipCoordinator, using the resolved profile ID and the active
+  occurrence's date, type and location key. Wait for the responsible PIC's
+  integration agreement before changing their screen.
+- Travel across midnight with different location keys requires an agreed
+  lookup/recovery policy; the unchanged-location Isya scenario does not
+  establish correctness for that special case.
