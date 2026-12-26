@@ -3,6 +3,7 @@ package lat.pam.muslimculture.domain.alarm
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -22,10 +23,8 @@ import kotlinx.coroutines.withContext
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import lat.pam.muslimculture.data.local.preferences.LocationPreferences
 import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
-import lat.pam.muslimculture.data.model.PrayerType
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
-import lat.pam.muslimculture.domain.prayer.PrayerTimeline
 import lat.pam.muslimculture.domain.udzur.MandatoryReminderGate
 import java.time.ZoneId
 
@@ -78,13 +77,24 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
         }
     }
 
+    // Prevent an alarm for the previous account while Firebase/local identity resolves.
+    suspend fun pauseUntilProfileResolved() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            runtime.pauseProfile()
+            cancelAll()
+            _state.value = AlarmScheduleState(message = "Menunggu identitas profil.")
+        }
+    }
+
     suspend fun setActiveProfile(profileId: String) = withContext(Dispatchers.IO) {
         require(profileId.isNotBlank())
         mutex.withLock {
+            val sameReadyProfile = !runtime.profilePaused() &&
+                _activeProfileId.value == profileId
             runtime.setActiveProfile(profileId)
             _activeProfileId.value = profileId
             _mandatoryPolicy.value = runtime.policy(profileId)
-            refreshSafely(keepDue = false)
+            refreshSafely(keepDue = sameReadyProfile)
         }
     }
 
@@ -119,6 +129,11 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
 
     private suspend fun refreshLocked(keepDue: Boolean) {
         PrayerAlarmNotifications.createChannels(app)
+        if (runtime.profilePaused()) {
+            cancelAll()
+            _state.value = AlarmScheduleState(message = "Menunggu identitas profil.")
+            return
+        }
 
         val profileId = _activeProfileId.value
         val prefs = preferences.observePreferences(profileId).first()
@@ -154,15 +169,11 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
 
         val now = System.currentTimeMillis()
         val timeline = PrayerTimeCalculator.timelineAt(location, now)
-        val candidates = candidates(timeline, profileId, channelAllowed, mandatoryAllowed, policy)
+        val candidates = PrayerAlarmPlanner.candidates(timeline, profileId, channelAllowed, mandatoryAllowed, policy)
         val old = runtime.plan()
         val byId = candidates.associateBy { it.id }
         // One upcoming occurrence per type, for each enabled kind.
-        val upcoming = candidates.filter {
-            it.triggerMillis > now && !runtime.wasDelivered(it)
-        }.groupBy { it.kind to it.type }.values.map { events ->
-            events.minBy { it.triggerMillis }
-        }
+        val upcoming = PrayerAlarmPlanner.upcoming(candidates, now, runtime::wasDelivered)
 
         // If an already scheduled inexact alarm is a little late, keep its
         // pending identity. Never create an immediate "catch-up" alarm.
@@ -185,6 +196,7 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
 
         for (event in upcoming) {
             val mode = schedule(event)
+            debugLog("schedule kind=${event.kind} type=${event.type} target=${event.triggerMillis} mode=$mode")
             if (mode == DeliveryMode.FAILED) {
                 failedIds.add(event.id)
             } else {
@@ -218,41 +230,6 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
                 else -> "Alarm waktu shalat dijadwalkan."
             }
         )
-    }
-
-    private fun candidates(
-        timeline: PrayerTimeline,
-        profileId: String,
-        allowPrayer: Boolean,
-        allowMandatory: Boolean,
-        policy: MandatoryReminderPolicy
-    ): List<PrayerAlarmEvent> {
-        val days = listOf(timeline.yesterday, timeline.today, timeline.tomorrow)
-        val starts = days.flatMap { day ->
-            day.prayers.map { prayer ->
-                PrayerAlarmEvent(
-                    profileId, day.date, prayer.type, AlarmKind.PRAYER_START,
-                    prayer.timeMillis, prayer.timeMillis, day.locationKey, day.zoneId
-                )
-            }
-        }
-        val result = if (allowPrayer) starts.toMutableList() else mutableListOf()
-        if (allowMandatory) {
-            for ((index, start) in starts.withIndex()) {
-                val deadline = if (start.type == PrayerType.SUBUH) {
-                    days.first { it.date == start.date }.sunriseMillis
-                } else starts.getOrNull(index + 1)?.prayerMillis
-                val due = start.prayerMillis + policy.delayMinutes * 60_000L
-                // If the next boundary is not in the timeline, the next refresh
-                // will calculate it; never set a reminder outside the window.
-                if (deadline != null && due < deadline) {
-                    result.add(start.copy(
-                        kind = AlarmKind.MANDATORY_CHECK_IN, triggerMillis = due
-                    ))
-                }
-            }
-        }
-        return result
     }
 
     private enum class DeliveryMode { EXACT, INEXACT, FAILED }
@@ -343,7 +320,7 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
 
     private suspend fun deliverIfAllowed(event: PrayerAlarmEvent) {
         val now = System.currentTimeMillis()
-        if (event.profileId != _activeProfileId.value ||
+        if (runtime.profilePaused() || event.profileId != _activeProfileId.value ||
             now < event.triggerMillis ||
             now - event.triggerMillis > MAX_LATENESS_MILLIS ||
             runtime.wasDelivered(event)
@@ -374,14 +351,27 @@ class PrayerAlarmCoordinator private constructor(context: Context) {
             val active = timeline.statusAt(now).active
             if (active == null || active.date != event.date || active.schedule.type != event.type) return
             val repo = PrayerRepository(MuslimCultureDatabase.getInstance(app))
-            if (repo.findCheckIn(event.profileId, event.date.toString(), event.type.name) != null) return
+            if (!MandatoryReminderEligibility(gate, repo).canSend(
+                    event.profileId, event.date, event.type
+                )
+            ) return
             PrayerAlarmNotifications.MANDATORY_CHANNEL
         }
 
         PrayerAlarmNotifications.createChannels(app)
         if (!PrayerAlarmNotifications.channelAllowed(app, channelId)) return
-        if (!runtime.claimDelivery(event)) return
+        if (!runtime.claimDelivery(event)) {
+            debugLog("duplicate suppressed kind=${event.kind} type=${event.type}")
+            return
+        }
         PrayerAlarmNotifications.post(app, event, prefs.alarmMode)
+        debugLog("post requested kind=${event.kind} type=${event.type} target=${event.triggerMillis} actual=${System.currentTimeMillis()}")
+    }
+
+    private fun debugLog(message: String) {
+        if ((app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            Log.i(TAG, message)
+        }
     }
 
     companion object {

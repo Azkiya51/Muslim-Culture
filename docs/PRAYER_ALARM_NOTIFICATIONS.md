@@ -96,11 +96,14 @@ Tidak mengklaim kompatibilitas nyata API terbaru sampai diuji.
   Delay adalah keputusan rancangan awal yang perlu disepakati tim.
 - Layar beranda memakai `UdzurModeToggle` MC-13 dan preferensi persisten yang
   sama dengan coordinator. Tidak membuat model Udzur duplikat.
-- Untuk integrasi autentikasi, panggil fungsi suspend
-  `PrayerAlarmCoordinator.get(context).setActiveProfile(profileId)`
-  saat profil aktif berganti. Sementara memakai ID lokal eksplisit
-  `local-device`, bukan ID pengguna login palsu; integrasi login/logout
-  harus memastikan profil sebelumnya tidak terus mendapat alarm.
+- Setelah merge Firebase dari develop, MainActivity mengamati profileId yang
+  telah diselesaikan oleh UserViewModel (Firebase UID saat login atau UUID
+  lokal persisten saat logout), lalu memanggil setActiveProfile saat berubah.
+  Saat identitas belum siap, alarm ditahan dan jadwal sebelumnya dibatalkan;
+  setelah identitas siap, jadwal dibangun kembali. Layar beranda menunggu
+  profil yang cocok. Preferensi lama pada ID
+  sementara local-device belum dimigrasikan; konfigurasi ulang jika perlu.
+  Perubahan profil dan penjadwalan ulang saat login/logout masih perlu diuji.
 - Check-in/Safar/streak mock pada UI lama belum diganti oleh tugas ini.
   Agar pengingat otomatis benar-benar membaca absen, integrasikan UI check-in
   dengan Room (dan ID profil yang sama). Pengingat tidak menulis check-in atau
@@ -161,3 +164,88 @@ secara terpisah. Tidak ada hasil performa/ketepatan yang diklaim sekarang.
 - Kanal: https://developer.android.com/develop/ui/views/notifications/channels
 - Izin notifikasi: https://developer.android.com/develop/ui/views/notifications/notification-permission
 - Broadcast yang dikecualikan: https://developer.android.com/develop/background-work/background-tasks/broadcasts/broadcast-exceptions
+
+## Review PR #37 — regression and device evidence
+
+Dependency: PR #36 (offline prayer time calculation) must be integrated into
+develop, including the reviewed fixes in PR #29. Verify the maintainer's merge
+and re-sync the alarm branch; do not merge an overlapping PR blindly.
+
+The alarm profile is selected from UserViewModel.uiState.profileId after
+isIdentityReady. During unresolved identity, MainActivity pauses scheduling.
+WorshipCoordinator and check-in must use that exact resolved profileId from
+the same UserViewModel (local UUID for guest / Firebase UID for login).
+MainActivity and the alarm gate are prepared; the existing HomeScreen demo
+check-in still needs coordination with the HomeScreen integrator (Fahad).
+No claim of completed real UI integration is made. Use PrayerScheduleStore
+and the same locationKey/date/type for actual check-in.
+
+Added regression tests:
+- PrayerAlarmPlannerTest: five next events after Isya, mandatory gate
+  selection, logical dedup across reschedule, and disabled channels.
+- PrayerAlarmRuntimeStoreTest (instrumentation): persisted event identity,
+  ledger and profile pause across store recreation; raw Ogg resources and
+  separate channel modes. Recreation is not an Android reboot or audio test.
+- MandatoryReminderIntegrationTest (instrumentation): actual in-memory Room,
+  isolated DataStore, MandatoryReminderGate, production eligibility
+  predicate, WorshipCoordinator Udzur activation/deactivation and check-in.
+  It checks two profiles separately and notifications disabled.
+
+Run from the project root on Windows:
+```powershell
+.\gradlew.bat assembleDebug testDebugUnitTest
+.\gradlew.bat testDebugUnitTest --tests "*PrayerAlarmPlannerTest"
+```
+
+If a physical device or a booted AVD is available:
+```powershell
+.\gradlew.bat connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=lat.pam.muslimculture.domain.alarm
+```
+
+An AVD may be started using the Android SDK emulator CLI. An actual Android
+runtime is required for Android permission behavior, AlarmManager, reboot,
+NotificationChannel, and audio. No JVM test verifies sound was heard.
+
+Debug build diagnostics (no profile IDs or raw coordinates):
+`adb logcat -s PrayerAlarm` records schedule mode/target and notification post
+requests/actual timestamps. A post request is not proof OS delivered sound.
+`adb shell dumpsys alarm` allows checking registered alarms. Select test
+location, enable notifications and grant exact access before checking.
+Use separate prayer occurrences for each audio mode; for controlled clock
+testing change only the **emulator** date/time and allow for the configured
+location zone. Do not set fake production schedules. Re-run after reboot +
+unlock; collect device evidence in the table below. Check permission denial
+before grant, exact access fallback, repeated refresh and Udzur on/off.
+Observe the actual notification and audible audio or vibration, not just logs.
+If the device is unavailable, report these rows as NOT RUN.
+## Actual Testing Results
+
+### Test Device
+- Model: SM-A566B
+- Android version: 17
+- Android API level: 37
+- Device type: Physical device
+
+### Automated Testing
+- Android build: SUCCESS
+- Regression unit testing: SUCCESS
+- Instrumentation testing: 3 passed, 0 failed
+
+### Manual Testing
+- [x] Prayer notification delivery
+- [x] Adzan sound
+- [x] Short takbir sound
+- [x] Vibration mode
+- [x] Permission denial handling
+- [x] Alarm rescheduling after reboot
+- [x] Duplicate notification prevention
+- [x] Mandatory reminder suppression during Udzur mode
+- [x] Mandatory reminder restored after Udzur deactivation
+
+### Remaining Verification
+- [ ] Confirm exact alarm permission denial separately
+- [ ] HomeScreen integration coordination
+- [ ] Confirm PR #36 integration into develop
+
+Do not request re-review as complete until actual evidence is recorded and
+the maintainer confirms the dependency integration.

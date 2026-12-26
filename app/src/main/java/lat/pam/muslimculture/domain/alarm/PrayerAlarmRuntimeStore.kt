@@ -1,22 +1,35 @@
 package lat.pam.muslimculture.domain.alarm
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 
 /**
  * Device-only alarm metadata. No raw location coordinates and no audio
  * streaming. Accessed under the coordinator's mutex.
  */
-internal class PrayerAlarmRuntimeStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(
+internal class PrayerAlarmRuntimeStore(
+    context: Context,
+    isolatedPreferences: SharedPreferences? = null
+) {
+    private val prefs: SharedPreferences = isolatedPreferences ?: context.applicationContext.getSharedPreferences(
         "prayer_alarm_runtime", Context.MODE_PRIVATE
     )
 
     fun activeProfile(): String =
         prefs.getString("profile", null)?.takeIf { it.isNotBlank() } ?: LOCAL_PROFILE_ID
 
+    fun profilePaused(): Boolean = prefs.getBoolean("profile_paused", false)
+
+    fun pauseProfile() {
+        check(prefs.edit().putBoolean("profile_paused", true).commit())
+    }
+
     fun setActiveProfile(profileId: String) {
-        check(prefs.edit().putString("profile", profileId).commit())
+        check(prefs.edit()
+            .putString("profile", profileId)
+            .putBoolean("profile_paused", false)
+            .commit())
     }
 
     fun policy(profileId: String) = MandatoryReminderPolicy(

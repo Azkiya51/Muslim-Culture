@@ -13,6 +13,7 @@ import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
@@ -76,7 +77,7 @@ object PrayerTimeCalculator {
             requireNotNull(time) { "Waktu ${type.displayName} gagal dihitung." }
             PrayerSchedule(
                 type = type,
-                timeMillis = time.time,
+                timeMillis = time.toInstant().truncatedTo(ChronoUnit.SECONDS).toEpochMilli(),
                 formattedTime = formatter.format(time.toInstant())
             )
         }
@@ -88,7 +89,7 @@ object PrayerTimeCalculator {
             prayers = prayers,
             sunriseMillis = requireNotNull(times.sunrise) {
                 "Waktu terbit gagal dihitung."
-            }.time
+            }.toInstant().truncatedTo(ChronoUnit.SECONDS).toEpochMilli()
         )
     }
 

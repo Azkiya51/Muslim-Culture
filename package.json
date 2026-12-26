@@ -1,0 +1,31 @@
+﻿{
+    "name":  "muslim-culture",
+    "version":  "1.0.0",
+    "description":  "Aplikasi mobile pengingat shalat dan pelacak streak ibadah berbasis Android menggunakan Kotlin dan Jetpack Compose.",
+    "main":  "index.js",
+    "directories":  {
+                        "doc":  "docs"
+                    },
+    "scripts":  {
+                    "test":  "echo \"Error: no test specified\" \u0026\u0026 exit 1",
+                    "test:rules":  "firebase emulators:exec --only firestore \"node --test test/firestore.rules.test.mjs\""
+                },
+    "repository":  {
+                       "type":  "git",
+                       "url":  "git+https://github.com/Azkiya51/Muslim-Culture.git"
+                   },
+    "keywords":  [
+
+                 ],
+    "author":  "",
+    "license":  "ISC",
+    "type":  "commonjs",
+    "bugs":  {
+                 "url":  "https://github.com/Azkiya51/Muslim-Culture/issues"
+             },
+    "homepage":  "https://github.com/Azkiya51/Muslim-Culture#readme",
+    "devDependencies":  {
+                            "@firebase/rules-unit-testing":  "^6.0.0",
+                            "firebase":  "^13.5.1"
+                        }
+}
