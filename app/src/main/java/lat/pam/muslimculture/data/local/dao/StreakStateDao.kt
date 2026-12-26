@@ -29,4 +29,26 @@ interface StreakStateDao {
     suspend fun getState(
         profileId: String
     ): StreakStateEntity?
+
+    @Query("""
+        SELECT * FROM streak_states
+        WHERE profileId = :profileId
+        AND isSynced = 0
+        LIMIT 1
+    """)
+    suspend fun getPendingSync(
+        profileId: String
+    ): StreakStateEntity?
+
+    @Query("""
+        UPDATE streak_states
+        SET isSynced = 1
+        WHERE profileId = :profileId
+        AND updatedAtMillis = :uploadedUpdatedAtMillis
+        AND isSynced = 0
+    """)
+    suspend fun markSyncedIfUnchanged(
+        profileId: String,
+        uploadedUpdatedAtMillis: Long
+    ): Int
 }

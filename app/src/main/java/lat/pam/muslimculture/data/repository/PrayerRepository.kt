@@ -10,7 +10,6 @@ import java.time.ZoneId
 
 class PrayerRepository(
     private val database: MuslimCultureDatabase
-
 ) {
     private val checkInDao = database.prayerCheckInDao()
     private val scheduleDao = database.prayerScheduleDao()
@@ -67,7 +66,6 @@ class PrayerRepository(
     suspend fun recordCheckInsAtomically(
         checkIns: List<PrayerCheckInEntity>
     ): Boolean {
-
         require(checkIns.isNotEmpty())
 
         checkIns.forEach { validateCheckIn(it) }
@@ -76,12 +74,12 @@ class PrayerRepository(
 
         require(checkIns.all {
             it.profileId == first.profileId &&
-                    it.prayerDate == first.prayerDate
+                it.prayerDate == first.prayerDate
         })
 
         require(
             checkIns.map { it.prayerType }.distinct().size ==
-                    checkIns.size
+                checkIns.size
         )
 
         return database.withTransaction {
@@ -116,8 +114,33 @@ class PrayerRepository(
         profileId: String
     ) = checkInDao.getPendingSync(profileId)
 
+    suspend fun markCheckInSyncedIfUnchanged(
+        checkIn: PrayerCheckInEntity
+    ): Boolean {
+        require(checkIn.profileId.isNotBlank())
+
+        return checkInDao.markSyncedIfUnchanged(
+            profileId = checkIn.profileId,
+            prayerDate = checkIn.prayerDate,
+            prayerType = checkIn.prayerType,
+            uploadedUpdatedAtMillis = checkIn.updatedAtMillis
+        ) > 0
+    }
+
     suspend fun saveSchedules(
         schedules: List<PrayerScheduleEntity>
+    ) {
+        saveSchedulesInternal(schedules, preserveExistingDay = false)
+    }
+
+    /** Save a historical day only if no schedule for that date is stored yet. */
+    suspend fun saveSchedulesIfMissing(schedules: List<PrayerScheduleEntity>) {
+        saveSchedulesInternal(schedules, preserveExistingDay = true)
+    }
+
+    private suspend fun saveSchedulesInternal(
+        schedules: List<PrayerScheduleEntity>,
+        preserveExistingDay: Boolean
     ) {
         require(schedules.size == 5)
 
@@ -125,27 +148,34 @@ class PrayerRepository(
 
         require(first.profileId.isNotBlank())
         require(first.locationKey.isNotBlank())
+
         require(
             LocalDate.parse(first.prayerDate).toString() ==
-                    first.prayerDate
+                first.prayerDate
         )
 
         ZoneId.of(first.zoneId)
 
         require(
             schedules.map { it.prayerType }.toSet() ==
-                    prayerTypes
+                prayerTypes
         )
 
         require(schedules.all {
             it.profileId == first.profileId &&
-                    it.prayerDate == first.prayerDate &&
-                    it.locationKey == first.locationKey &&
-                    it.zoneId == first.zoneId &&
-                    it.scheduledAtMillis > 0L
+                it.prayerDate == first.prayerDate &&
+                it.locationKey == first.locationKey &&
+                it.zoneId == first.zoneId &&
+                it.scheduledAtMillis > 0L
         })
 
-        scheduleDao.upsertAll(schedules)
+        database.withTransaction {
+            if (!preserveExistingDay ||
+                scheduleDao.countByDate(first.profileId, first.prayerDate) == 0
+            ) {
+                scheduleDao.upsertAll(schedules)
+            }
+        }
     }
 
     fun observeSchedules(
@@ -175,7 +205,7 @@ class PrayerRepository(
 
         require(
             LocalDate.parse(checkIn.prayerDate).toString() ==
-                    checkIn.prayerDate
+                checkIn.prayerDate
         )
 
         require(checkIn.prayerType in prayerTypes)
@@ -186,14 +216,13 @@ class PrayerRepository(
 
         require(
             checkIn.jamaType == null ||
-                    checkIn.jamaType in setOf("TAQDIM", "TAKHIR")
+                checkIn.jamaType in setOf("TAQDIM", "TAKHIR")
         )
     }
 
     suspend fun getAllCheckIns(
         profileId: String
     ): List<PrayerCheckInEntity> {
-
         require(profileId.isNotBlank())
 
         return checkInDao.getAllByProfile(profileId)
