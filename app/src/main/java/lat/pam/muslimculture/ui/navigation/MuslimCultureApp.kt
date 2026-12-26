@@ -74,7 +74,14 @@ fun MuslimCultureApp(
             holder.SaveableStateProvider(route.name) {
                 Column(Modifier.fillMaxSize().padding(padding).testTag("route_" + route.name)) {
                     if (route == AppRoute.HOME) {
-                        HomeScreen(onSettings = { overlay = AppRoute.SETTINGS.name })
+                        HomeScreen(
+                            profileId = account?.profileId?.takeIf {
+                                account?.isIdentityReady == true
+                            },
+                            onSettings = {
+                                overlay = AppRoute.SETTINGS.name
+                            }
+                        )
                     } else if (route == AppRoute.AUTH && onAuthenticate != null) {
                         AuthScreen(onSubmit = onAuthenticate, onCancel = { goBack() })
                     } else {

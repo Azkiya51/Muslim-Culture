@@ -130,6 +130,18 @@ class PrayerRepository(
     suspend fun saveSchedules(
         schedules: List<PrayerScheduleEntity>
     ) {
+        saveSchedulesInternal(schedules, preserveExistingDay = false)
+    }
+
+    /** Save a historical day only if no schedule for that date is stored yet. */
+    suspend fun saveSchedulesIfMissing(schedules: List<PrayerScheduleEntity>) {
+        saveSchedulesInternal(schedules, preserveExistingDay = true)
+    }
+
+    private suspend fun saveSchedulesInternal(
+        schedules: List<PrayerScheduleEntity>,
+        preserveExistingDay: Boolean
+    ) {
         require(schedules.size == 5)
 
         val first = schedules.first()
@@ -157,7 +169,13 @@ class PrayerRepository(
                 it.scheduledAtMillis > 0L
         })
 
-        scheduleDao.upsertAll(schedules)
+        database.withTransaction {
+            if (!preserveExistingDay ||
+                scheduleDao.countByDate(first.profileId, first.prayerDate) == 0
+            ) {
+                scheduleDao.upsertAll(schedules)
+            }
+        }
     }
 
     fun observeSchedules(

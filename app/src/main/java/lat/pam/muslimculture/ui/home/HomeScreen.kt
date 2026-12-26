@@ -1,12 +1,11 @@
+
 package lat.pam.muslimculture.ui.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,182 +15,515 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.withContext
 import lat.pam.muslimculture.R
-import lat.pam.muslimculture.core.theme.streakAccent
+import lat.pam.muslimculture.data.model.UserLocation
 import lat.pam.muslimculture.data.model.PrayerType
+import lat.pam.muslimculture.data.local.preferences.LocationPreferences
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.repository.PrayerRepository
+import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
+import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
 import lat.pam.muslimculture.ui.components.SenjaPanel
+import lat.pam.muslimculture.ui.location.LocationPermissionControl
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-// The original HomeScreen used hardcoded schedules and local-only interactions.
-// These are clearly marked as simulation until the home data integration.
-private val sampleTimes = listOf("04:12", "11:50", "15:18", "18:04", "19:16")
-private val prayerIcons = listOf(R.drawable.mc_subuh, R.drawable.mc_dzuhur, R.drawable.mc_ashar,
-    R.drawable.mc_maghrib, R.drawable.mc_isya)
+private val prayerIcons = listOf(
+    R.drawable.mc_subuh,
+    R.drawable.mc_dzuhur,
+    R.drawable.mc_ashar,
+    R.drawable.mc_maghrib,
+    R.drawable.mc_isya
+)
 
 @Composable
-fun HomeScreen(onSettings: () -> Unit) {
-    var completed by rememberSaveable { mutableIntStateOf(3) } // two example prayers
-    var congregation by rememberSaveable { mutableIntStateOf(2) }
-    var jamaMask by rememberSaveable { mutableIntStateOf(0) }
-    var blue by rememberSaveable { mutableIntStateOf(9) }
-    var udzur by rememberSaveable { mutableStateOf(false) }
-    var safar by rememberSaveable { mutableStateOf(false) }
-    var pending by rememberSaveable { mutableIntStateOf(-1) }
-    var group by rememberSaveable { mutableStateOf(true) }
-    var jama by rememberSaveable { mutableStateOf(false) }
+fun HomeScreen(
+    onSettings: () -> Unit,
+    profileId: String? = null
+) {
+    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    val next = PrayerType.entries.indices.firstOrNull { (completed and (1 shl it)) == 0 }
 
-    fun selectPrayer(index: Int) {
-        group = true
-        jama = false
-        pending = index
+    val preferences = remember(context) {
+        LocationPreferences(context)
     }
 
+    var location by remember {
+        mutableStateOf<UserLocation?>(null)
+    }
+
+    var loading by remember { mutableStateOf(true) }
+    var locationError by remember { mutableStateOf(false) }
+
+    LaunchedEffect(preferences) {
+        preferences.savedLocation
+            .retryWhen { cause, _ ->
+                if (cause is IOException) {
+                    loading = false
+                    locationError = true
+                    delay(3000L)
+                    true
+                } else false
+            }
+            .collect {
+                location = it
+                loading = false
+                locationError = false
+            }
+    }
+
+    var nowMillis by remember {
+        mutableLongStateOf(System.currentTimeMillis())
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMillis = System.currentTimeMillis()
+            delay(1000L)
+        }
+    }
+
+    val zone = location?.let {
+        ZoneId.of(it.zoneId)
+    } ?: ZoneId.systemDefault()
+
+    val today = Instant.ofEpochMilli(nowMillis)
+        .atZone(zone)
+        .toLocalDate()
+
+    val timeline = remember(
+        location?.latitude,
+        location?.longitude,
+        location?.zoneId,
+        today
+    ) {
+        location?.let {
+            runCatching {
+                PrayerTimeCalculator.timeline(it, today)
+            }.getOrNull()
+        }
+    }
+
+    val prayerStore = remember(context) {
+        PrayerScheduleStore(
+            PrayerRepository(
+                MuslimCultureDatabase.getInstance(context)
+            )
+        )
+    }
+
+    var storageReady by remember(profileId, timeline) {
+        mutableStateOf(false)
+    }
+
+    var storageError by remember(profileId, timeline) {
+        mutableStateOf(false)
+    }
+
+    var retryStorage by remember(profileId, timeline) {
+        mutableIntStateOf(0)
+    }
+
+    LaunchedEffect(profileId, timeline, retryStorage) {
+        val id = profileId ?: return@LaunchedEffect
+        val calculated = timeline ?: return@LaunchedEffect
+
+        storageReady = false
+        storageError = false
+
+        try {
+            withContext(Dispatchers.IO) {
+                prayerStore.save(id, calculated)
+            }
+            storageReady = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            storageError = true
+        }
+    }
+
+    var showTomorrow by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    var showLocation by rememberSaveable {
+        mutableStateOf(false)
+    }
+
+    val status = timeline?.statusAt(nowMillis)
+    val nextPrayer = status?.next?.schedule
+    val activePrayer = status?.active?.schedule
+
+    val remaining = nextPrayer?.let {
+        ((it.timeMillis - nowMillis) / 1000)
+            .coerceAtLeast(0L)
+    } ?: 0L
+
+    val countdown = String.format(
+        Locale.US,
+        "%02d:%02d:%02d",
+        remaining / 3600,
+        (remaining % 3600) / 60,
+        remaining % 60
+    )
+
+    val schedules = if (showTomorrow) {
+        timeline?.tomorrow?.prayers.orEmpty()
+    } else {
+        timeline?.today?.prayers.orEmpty()
+    }
+
+    val visibleDate = if (showTomorrow) {
+        today.plusDays(1)
+    } else today
+
+    val dateFormatter = DateTimeFormatter.ofPattern(
+        "EEEE, d MMMM yyyy",
+        Locale.forLanguageTag("id-ID")
+    )
+
     LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = 16.dp,
+            vertical = 14.dp
+        ),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Assalamu’alaikum", style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant)
-                    Text("Beranda", style = MaterialTheme.typography.headlineLarge)
-                }
-                IconButton(onClick = onSettings) {
-                    Icon(painterResource(R.drawable.mc_gear), contentDescription = "Pengaturan",
-                        tint = cs.primary)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Text("Mode simulasi · jadwal dan progres contoh", color = cs.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium)
-        }
-        item {
-            Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-                .background(Color(0xFF112D40))) {
-                Image(painterResource(R.drawable.mc_senja), contentDescription = null,
-                    modifier = Modifier.matchParentSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(
-                    Color(0xF5091C2C), Color(0xC0091C2C), Color(0x77091C2C)))))
-                Column(Modifier.fillMaxWidth().padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Shalat berikutnya · contoh", color = Color(0xFFF6DCAD),
-                        style = MaterialTheme.typography.labelMedium)
-                    Text(next?.let { PrayerType.entries[it].displayName } ?: "Selesai",
-                        color = Color.White, style = MaterialTheme.typography.headlineSmall)
-                    if (next != null) {
-                        Text(sampleTimes[next], fontSize = 44.sp, lineHeight = 50.sp,
-                            color = Color.White, fontWeight = FontWeight.Bold)
-                        Button(onClick = { selectPrayer(next) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF5DBAD),
-                                contentColor = Color(0xFF35250E)),
-                            modifier = Modifier.fillMaxWidth()) { Text("Simulasi check-in") }
-                    } else Text("Semua contoh shalat sudah dicatat.", color = Color.White)
-                }
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StreakPanel("Api Oranye", "14 hari", true, udzur || safar, Modifier.weight(1f))
-                StreakPanel("Api Biru", "$blue kali", false, udzur, Modifier.weight(1f))
-            }
-        }
-        item {
-            SenjaPanel {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mode Udzur", Modifier.weight(1f))
-                    Switch(checked = udzur, onCheckedChange = { udzur = it },
-                        modifier = Modifier.semantics { contentDescription = "Mode Udzur" })
-                }
-                HorizontalDivider(color = cs.outlineVariant)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Mode Safar", Modifier.weight(1f))
-                    Switch(checked = safar, onCheckedChange = { safar = it },
-                        modifier = Modifier.semantics { contentDescription = "Mode Safar" })
-                }
-            }
-        }
-        item {
-            Text("Jadwal shalat", style = MaterialTheme.typography.headlineSmall)
-            Text("${Integer.bitCount(completed)} dari 5 selesai · contoh",
-                color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-        }
-        itemsIndexed(PrayerType.entries, key = { _, prayer -> prayer.name }) { index, prayer ->
-            val done = (completed and (1 shl index)) != 0
-            SenjaPanel {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(prayerIcons[index]), contentDescription = null,
-                        modifier = Modifier.size(27.dp), tint = cs.primary)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(prayer.displayName, style = MaterialTheme.typography.titleMedium)
-                        Text(sampleTimes[index] + " WIB", color = cs.onSurfaceVariant)
-                    }
-                    if (done) Text(when {
-                            (jamaMask and (1 shl index)) != 0 -> "Jama’ (contoh)"
-                            (congregation and (1 shl index)) != 0 -> "Berjamaah"
-                            else -> "Selesai"
-                        },
-                        style = MaterialTheme.typography.labelMedium, color = cs.primary)
-                    else TextButton(onClick = { selectPrayer(index) }) { Text("Check-in") }
-                }
-            }
-        }
-    }
+                    Text(
+                        "Assalamu'alaikum",
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
 
-    if (pending in PrayerType.entries.indices) {
-        AlertDialog(
-            onDismissRequest = { pending = -1 },
-            title = { Text("Simulasi check-in ${PrayerType.entries[pending].displayName}") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Contoh saja. Tidak disimpan ke riwayat ibadah.")
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Berjamaah", Modifier.weight(1f))
-                        Switch(checked = group, onCheckedChange = { group = it },
-                            modifier = Modifier.semantics { contentDescription = "Berjamaah" })
+                    Text(
+                        "Beranda",
+                        style = MaterialTheme.typography.headlineLarge
+                    )
+
+                    Text(
+                        today.format(dateFormatter),
+                        color = cs.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+
+                IconButton(onClick = onSettings) {
+                    Icon(
+                        painterResource(R.drawable.mc_gear),
+                        contentDescription = "Pengaturan",
+                        tint = cs.primary
+                    )
+                }
+            }
+        }
+
+        item {
+            SenjaPanel {
+                Text(
+                    "Lokasi ibadah",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Text(
+                    when {
+                        loading -> "Memuat lokasi..."
+                        locationError -> "Gagal membaca lokasi"
+                        location == null -> "Lokasi belum tersedia"
+                        else -> location?.locationName
+                            ?: String.format(
+                                Locale.US,
+                                "%.4f, %.4f",
+                                location!!.latitude,
+                                location!!.longitude
+                            )
+                    },
+                    color = cs.onSurfaceVariant
+                )
+
+                location?.let {
+                    Text(
+                        it.zoneId,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { showLocation = !showLocation }
+                ) {
+                    Text(
+                        if (showLocation) "Tutup pengaturan lokasi"
+                        else "Atur lokasi"
+                    )
+                }
+
+                if (showLocation) {
+                    LocationPermissionControl()
+                }
+            }
+        }
+
+        item {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .background(Color(0xFF112D40))
+            ) {
+                Image(
+                    painterResource(R.drawable.mc_senja),
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = ContentScale.Crop
+                )
+
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xF5091C2C),
+                                    Color(0xC0091C2C),
+                                    Color(0x77091C2C)
+                                )
+                            )
+                        )
+                )
+
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Shalat berikutnya",
+                        color = Color(0xFFF2D39D)
+                    )
+
+                    Text(
+                        nextPrayer?.type?.displayName
+                            ?: "Jadwal belum tersedia",
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+
+                    Text(
+                        nextPrayer?.formattedTime ?: "--:--",
+                        color = Color.White,
+                        fontSize = 44.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (nextPrayer != null) {
+                        Text(
+                            "Dalam $countdown",
+                            color = Color(0xFFF2D39D)
+                        )
                     }
-                    if (safar) Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Jama’ (contoh)", Modifier.weight(1f))
-                        Switch(checked = jama, onCheckedChange = { jama = it },
-                            modifier = Modifier.semantics { contentDescription = "Jama contoh" })
+
+                    Text(
+                        activePrayer?.let {
+                            "Waktu aktif: ${it.type.displayName}"
+                        } ?: "Tidak ada waktu shalat aktif",
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                StreakStatus(
+                    "Api Oranye",
+                    Color(0xFFF97316),
+                    Modifier.weight(1f)
+                )
+
+                StreakStatus(
+                    "Api Biru",
+                    Color(0xFF60A5FA),
+                    Modifier.weight(1f)
+                )
+            }
+        }
+
+        item {
+            Text(
+                "Jadwal shalat",
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = !showTomorrow,
+                    onClick = { showTomorrow = false },
+                    label = { Text("Hari ini") }
+                )
+
+                FilterChip(
+                    selected = showTomorrow,
+                    onClick = { showTomorrow = true },
+                    label = { Text("Esok") }
+                )
+            }
+
+            Text(
+                visibleDate.format(dateFormatter),
+                color = cs.onSurfaceVariant
+            )
+
+            if (timeline != null) {
+                when {
+                    profileId == null -> {
+                        Text("Identitas profil belum tersedia.")
+                    }
+
+                    storageError -> {
+                        Text(
+                            "Gagal menyimpan jadwal.",
+                            color = cs.error
+                        )
+                        TextButton(
+                            onClick = { retryStorage++ }
+                        ) {
+                            Text("Coba lagi")
+                        }
+                    }
+
+                    !storageReady -> {
+                        Text("Menyimpan jadwal...")
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val bit = 1 shl pending
-                    if ((completed and bit) == 0) {
-                        completed = completed or bit
-                        if (group) congregation = congregation or bit
-                        if (safar && jama) jamaMask = jamaMask or bit
-                        if (!udzur) blue += 1
+
+                Text(
+                    "Metode kandidat Kemenag",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        }
+
+        if (schedules.isEmpty()) {
+            item {
+                SenjaPanel {
+                    Text(
+                        if (location == null)
+                            "Atur lokasi untuk melihat jadwal shalat."
+                        else
+                            "Jadwal gagal dihitung. Periksa lokasi."
+                    )
+                }
+            }
+        }
+
+        items(
+            schedules,
+            key = { it.type.name }
+        ) { prayer ->
+            SenjaPanel {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painterResource(
+                            prayerIcons[prayer.type.ordinal]
+                        ),
+                        contentDescription = null,
+                        modifier = Modifier.size(27.dp),
+                        tint = cs.primary
+                    )
+
+                    Spacer(Modifier.width(12.dp))
+
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            prayer.type.displayName,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        Text(
+                            prayer.formattedTime,
+                            color = cs.onSurfaceVariant
+                        )
                     }
-                    pending = -1
-                }) { Text("Konfirmasi contoh") }
-            },
-            dismissButton = { TextButton(onClick = { pending = -1 }) { Text("Batal") } }
-        )
+
+                    if (
+                        prayer.timeMillis ==
+                        nextPrayer?.timeMillis
+                    ) {
+                        Text(
+                            "Berikutnya",
+                            color = cs.primary,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                "Pencatatan ibadah dan streak belum diaktifkan.",
+                color = cs.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
     }
 }
 
 @Composable
-private fun StreakPanel(title: String, value: String, orange: Boolean, frozen: Boolean,
-                        modifier: Modifier = Modifier) {
-    val tint = if (frozen) MaterialTheme.colorScheme.onSurfaceVariant else streakAccent(orange)
+private fun StreakStatus(
+    title: String,
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
     SenjaPanel(modifier) {
-        Icon(painterResource(R.drawable.mc_fire), null, Modifier.size(25.dp), tint = tint)
-        Text(value, color = tint, style = MaterialTheme.typography.headlineSmall)
-        Text(title, style = MaterialTheme.typography.labelMedium)
-        if (frozen) Text("Mode aktif", style = MaterialTheme.typography.labelMedium)
+        Icon(
+            painterResource(R.drawable.mc_fire),
+            contentDescription = null,
+            modifier = Modifier.size(25.dp),
+            tint = tint
+        )
+
+        Text(
+            "--",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.headlineSmall
+        )
+
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
