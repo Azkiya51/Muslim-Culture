@@ -1,0 +1,205 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ==========================================
+    // HELPER
+    // ==========================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated()
+        && request.auth.uid == uid;
+    }
+
+    function isActiveCircleMember(circleId) {
+      return isAuthenticated()
+        && exists(
+          /databases/$(database)/documents/circles/$(circleId)/members/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/circles/$(circleId)/members/$(request.auth.uid)
+        ).data.status == "active";
+    }
+
+    function isCircleOwner(circleId) {
+      return isAuthenticated()
+        && get(
+          /databases/$(database)/documents/circles/$(circleId)
+        ).data.ownerUid == request.auth.uid;
+    }
+
+    // ==========================================
+    // VALIDASI PROFIL
+    // ==========================================
+
+    function validProfileCreate() {
+      return request.resource.data.keys().hasOnly([
+          "displayName",
+          "email",
+          "createdAt",
+          "updatedAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "displayName",
+          "email"
+        ])
+        && request.resource.data.displayName is string
+        && request.resource.data.email is string
+        && request.resource.data.email == request.auth.token.email;
+    }
+
+    function validProfileUpdate() {
+      return request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            "displayName",
+            "updatedAt"
+          ])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80;
+    }
+
+    // ==========================================
+    // VALIDASI CIRCLE
+    // ==========================================
+
+    function validCircleCreate() {
+      return request.resource.data.keys().hasOnly([
+          "name",
+          "ownerUid",
+          "createdAt",
+          "updatedAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "name",
+          "ownerUid"
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
+    }
+
+    function validCircleUpdate() {
+      return request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            "name",
+            "updatedAt"
+          ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
+    }
+
+    // ==========================================
+    // VALIDASI PROGRES CIRCLE
+    // ==========================================
+
+    function validCircleProgress() {
+      return request.resource.data.keys().hasOnly([
+          "dailyOrangeStreak",
+          "onTimeBlueStreak",
+          "hasPrayedCurrentTime",
+          "updatedAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "dailyOrangeStreak",
+          "onTimeBlueStreak",
+          "hasPrayedCurrentTime",
+          "updatedAt"
+        ])
+        && request.resource.data.dailyOrangeStreak is int
+        && request.resource.data.dailyOrangeStreak >= 0
+        && request.resource.data.onTimeBlueStreak is int
+        && request.resource.data.onTimeBlueStreak >= 0
+        && request.resource.data.hasPrayedCurrentTime is bool
+        && request.resource.data.updatedAt is int;
+    }
+
+    // ==========================================
+    // USER PROFILE
+    // ==========================================
+
+    match /users/{uid} {
+      allow read: if isOwner(uid);
+
+      allow create: if isOwner(uid)
+        && validProfileCreate();
+
+      allow update: if isOwner(uid)
+        && validProfileUpdate();
+
+      allow delete: if false;
+
+      // Check-in pribadi
+      match /prayerCheckIns/{checkInId} {
+        allow read, create, update: if isOwner(uid);
+        allow delete: if false;
+      }
+
+      // Streak pribadi
+      match /streak/{streakId} {
+        allow read, create, update: if isOwner(uid);
+        allow delete: if false;
+      }
+
+      // Token perangkat FCM
+      match /devices/{deviceId} {
+        allow read, create, update, delete: if isOwner(uid);
+      }
+    }
+
+    // ==========================================
+    // CIRCLES
+    // ==========================================
+
+    match /circles/{circleId} {
+      allow read: if isCircleOwner(circleId)
+        || isActiveCircleMember(circleId);
+
+      allow create: if isAuthenticated()
+        && validCircleCreate();
+
+      allow update: if isCircleOwner(circleId)
+        && validCircleUpdate();
+
+      allow delete: if isCircleOwner(circleId);
+
+      // Keanggotaan hanya dapat dikelola
+      // oleh backend tepercaya.
+      match /members/{memberUid} {
+        allow read: if isOwner(memberUid)
+          || isCircleOwner(circleId)
+          || isActiveCircleMember(circleId);
+
+        allow create, update, delete: if false;
+      }
+
+      // Progres hanya berisi ringkasan yang
+      // boleh dibagikan kepada anggota Circle.
+      match /progress/{uid} {
+        allow read: if isActiveCircleMember(circleId);
+
+        allow create, update: if isOwner(uid)
+          && isActiveCircleMember(circleId)
+          && validCircleProgress();
+
+        allow delete: if false;
+      }
+    }
+
+    // ==========================================
+    // DEFAULT DENY
+    // ==========================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
