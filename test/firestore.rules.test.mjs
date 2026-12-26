@@ -242,6 +242,74 @@ test("pengguna tidak dapat membaca streak orang lain", async () => {
     );
 });
 
+test("pengguna tidak dapat membuat check-in untuk akun lain", async () => {
+    const db = testEnv.authenticatedContext("user-a").firestore();
+
+    await assertFails(
+        setDoc(doc(db, "users/user-b/prayerCheckIns/checkin-2"), {
+            prayerType: "DZUHUR",
+            prayerDate: "2026-12-26"
+        })
+    );
+});
+
+test("pengguna tidak dapat mengubah check-in akun lain", async () => {
+    const db = testEnv.authenticatedContext("user-a").firestore();
+
+    await assertFails(
+        updateDoc(doc(db, "users/user-b/prayerCheckIns/checkin-1"), {
+            prayerType: "DZUHUR"
+        })
+    );
+});
+
+test("pengguna tidak dapat membuat streak untuk akun lain", async () => {
+    const db = testEnv.authenticatedContext("user-a").firestore();
+
+    await assertFails(
+        setDoc(doc(db, "users/user-b/streak/new-streak"), {
+            dailyOrangeStreak: 100,
+            onTimeBlueStreak: 100
+        })
+    );
+});
+
+test("pengguna tidak dapat mengubah streak akun lain", async () => {
+    const db = testEnv.authenticatedContext("user-a").firestore();
+
+    await assertFails(
+        updateDoc(doc(db, "users/user-b/streak/current"), {
+            dailyOrangeStreak: 999
+        })
+    );
+});
+
+test("pengguna tanpa autentikasi tidak dapat membaca check-in", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(
+        getDoc(doc(db, "users/user-a/prayerCheckIns/checkin-1"))
+    );
+});
+
+test("pengguna tanpa autentikasi tidak dapat menulis check-in dan streak", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(
+        setDoc(doc(db, "users/user-a/prayerCheckIns/unauth-checkin"), {
+            prayerType: "ASHAR",
+            prayerDate: "2026-12-26"
+        })
+    );
+
+    await assertFails(
+        setDoc(doc(db, "users/user-a/streak/unauth-streak"), {
+            dailyOrangeStreak: 100,
+            onTimeBlueStreak: 100
+        })
+    );
+});
+
 // ==========================================
 // AKSES CIRCLE
 // ==========================================
