@@ -9,6 +9,9 @@ import lat.pam.muslimculture.data.local.entity.PrayerScheduleEntity
 @Dao
 interface PrayerScheduleDao {
 
+    @Query("SELECT COUNT(*) FROM prayer_schedules WHERE profileId = :profileId AND prayerDate = :prayerDate")
+    suspend fun countByDate(profileId: String, prayerDate: String): Int
+
     @Upsert
     suspend fun upsertAll(
         schedules: List<PrayerScheduleEntity>

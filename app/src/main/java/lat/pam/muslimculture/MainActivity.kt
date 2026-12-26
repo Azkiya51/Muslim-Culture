@@ -165,7 +165,15 @@ class MainActivity : ComponentActivity() {
                             Box(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                HomeScreen()
+                                val profileId = uiState.profileId
+                                if (uiState.isIdentityReady && profileId != null) {
+                                    HomeScreen(profileId = profileId)
+                                } else {
+                                    Text(
+                                        text = uiState.errorMessage ?: "Memuat identitas profil...",
+                                        modifier = Modifier.align(Alignment.Center)
+                                    )
+                                }
                             }
                         }
                     }
