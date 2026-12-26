@@ -2,6 +2,7 @@ package lat.pam.muslimculture
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -20,24 +21,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import lat.pam.muslimculture.data.repository.FirestoreSyncRepository
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.data.repository.StreakRepository
 import lat.pam.muslimculture.data.repository.UserRepository
+import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
+import lat.pam.muslimculture.domain.alarm.PrayerAlarmNotifications
+import lat.pam.muslimculture.ui.alarm.AlarmPreferencesScreen
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserViewModel
 import lat.pam.muslimculture.ui.home.HomeScreen
 
 class MainActivity : ComponentActivity() {
+    private val alarms by lazy { PrayerAlarmCoordinator.get(this) }
+    private lateinit var userViewModel: UserViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,7 +74,7 @@ class MainActivity : ComponentActivity() {
             streakRepository = streakRepository
         )
 
-        val userViewModel = ViewModelProvider(
+        userViewModel = ViewModelProvider(
             this,
             UserViewModelFactory(
                 userRepository = userRepository,
@@ -67,8 +82,44 @@ class MainActivity : ComponentActivity() {
             )
         )[UserViewModel::class.java]
 
+        PrayerAlarmNotifications.createChannels(this)
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                userViewModel.uiState
+                    .map { state ->
+                        state.profileId.takeIf { state.isIdentityReady }
+                    }
+                    .distinctUntilChanged()
+                    .collectLatest { profileId ->
+                        try {
+                            if (profileId == null) {
+                                alarms.pauseUntilProfileResolved()
+                                return@collectLatest
+                            }
+                            alarms.setActiveProfile(profileId)
+                            alarms.observeChanges()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w("PrayerAlarm", "Preference observer stopped", e)
+                            if (alarms.activeProfileId.value == profileId) {
+                                alarms.refresh()
+                            }
+                        }
+                    }
+            }
+        }
+
         setContent {
             val uiState by userViewModel.uiState.collectAsState()
+            val activeAlarmProfile by alarms.activeProfileId.collectAsState()
+            val profileId = uiState.profileId
+            val identityReady = uiState.isIdentityReady &&
+                profileId != null && profileId == activeAlarmProfile
+            var showAlarmSettings by rememberSaveable(uiState.profileId) {
+                mutableStateOf(false)
+            }
 
             var isAuthScreenOpen by remember {
                 mutableStateOf(false)
@@ -165,18 +216,41 @@ class MainActivity : ComponentActivity() {
                             Box(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                val profileId = uiState.profileId
-                                if (uiState.isIdentityReady && profileId != null) {
-                                    HomeScreen(profileId = profileId)
+                                if (identityReady && profileId != null) {
+                                    HomeScreen(
+                                        profileId = profileId,
+                                        onOpenAlarmSettings = { showAlarmSettings = true }
+                                    )
+                                    if (showAlarmSettings) {
+                                        AlarmPreferencesScreen(onDismiss = {
+                                            showAlarmSettings = false
+                                        })
+                                    }
                                 } else {
                                     Text(
-                                        text = uiState.errorMessage ?: "Memuat identitas profil...",
+                                        text = uiState.errorMessage
+                                            ?: "Memuat identitas profil...",
                                         modifier = Modifier.align(Alignment.Center)
                                     )
                                 }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-check special access and notification settings after returning.
+        if (::userViewModel.isInitialized) {
+            lifecycleScope.launch {
+                val profile = userViewModel.uiState.value
+                if (profile.isIdentityReady && profile.profileId != null &&
+                    profile.profileId == alarms.activeProfileId.value
+                ) {
+                    alarms.refresh()
                 }
             }
         }
