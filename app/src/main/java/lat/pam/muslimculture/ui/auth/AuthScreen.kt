@@ -261,3 +261,28 @@ fun AuthScreen(
         }
     }
 }
+
+
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Senja Login - Light",
+    widthDp = 390,
+    heightDp = 844,
+    showBackground = true
+)
+@androidx.compose.ui.tooling.preview.Preview(
+    name = "Senja Login - Dark",
+    widthDp = 390,
+    heightDp = 844,
+    uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES,
+    showBackground = true
+)
+@Composable
+private fun RequiredAuthPreview() {
+    lat.pam.muslimculture.core.theme.SenjaTheme {
+        AuthScreen(
+            onSubmit = { _, _, _, _ -> },
+            onCancel = {},
+            allowCancel = false
+        )
+    }
+}
