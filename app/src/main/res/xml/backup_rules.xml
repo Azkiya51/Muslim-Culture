@@ -3,4 +3,7 @@
     <exclude
         domain="file"
         path="datastore/location_preferences.preferences_pb" />
+    <exclude
+        domain="sharedpref"
+        path="prayer_alarm_runtime.xml" />
 </full-backup-content>

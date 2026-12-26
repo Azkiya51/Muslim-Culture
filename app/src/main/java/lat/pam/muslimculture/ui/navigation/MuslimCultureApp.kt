@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import lat.pam.muslimculture.R
 import lat.pam.muslimculture.core.theme.SenjaTheme
 import lat.pam.muslimculture.ui.components.SenjaPanel
+import lat.pam.muslimculture.ui.alarm.AlarmPreferencesScreen
 import lat.pam.muslimculture.ui.home.HomeScreen
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserUiState
@@ -184,9 +185,10 @@ fun MuslimCultureApp(
                                         }
                                     }
                                 }
-                                AppRoute.ALARM -> SenjaPanel {
-                                    Text("Pengingat shalat", style = MaterialTheme.typography.titleMedium)
-                                    Text("Pengaturan alarm menunggu modul notifikasi. Belum ada alarm yang dijadwalkan.")
+                                AppRoute.ALARM -> {
+                                    AlarmPreferencesScreen(
+                                        onDismiss = { goBack() }
+                                    )
                                 }
                                 AppRoute.AUTH -> SenjaPanel {
                                     Text("Akun Muslim Culture", style = MaterialTheme.typography.titleMedium)
