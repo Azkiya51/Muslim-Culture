@@ -30,7 +30,6 @@ import lat.pam.muslimculture.data.repository.FirestoreSyncRepository
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.data.repository.StreakRepository
 import lat.pam.muslimculture.data.repository.UserRepository
-import lat.pam.muslimculture.data.worker.SyncScheduler
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserViewModel
 import lat.pam.muslimculture.ui.home.HomeScreen
@@ -59,12 +58,7 @@ class MainActivity : ComponentActivity() {
             this,
             UserViewModelFactory(
                 userRepository = userRepository,
-                firestoreSyncRepository = firestoreSyncRepository,
-                enqueueSync = {
-                    SyncScheduler.enqueueOneTimeSync(
-                        applicationContext
-                    )
-                }
+                firestoreSyncRepository = firestoreSyncRepository
             )
         )[UserViewModel::class.java]
 
@@ -177,8 +171,7 @@ class MainActivity : ComponentActivity() {
 
     private class UserViewModelFactory(
         private val userRepository: UserRepository,
-        private val firestoreSyncRepository: FirestoreSyncRepository,
-        private val enqueueSync: () -> Unit
+        private val firestoreSyncRepository: FirestoreSyncRepository
     ) : ViewModelProvider.Factory {
 
         override fun <T : ViewModel> create(
@@ -189,8 +182,7 @@ class MainActivity : ComponentActivity() {
                 @Suppress("UNCHECKED_CAST")
                 return UserViewModel(
                     userRepository = userRepository,
-                    firestoreSyncRepository = firestoreSyncRepository,
-                    enqueueSync = enqueueSync
+                    firestoreSyncRepository = firestoreSyncRepository
                 ) as T
             }
 

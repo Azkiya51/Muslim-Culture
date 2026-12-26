@@ -1,3 +1,4 @@
+
 package lat.pam.muslimculture.data.repository
 
 import androidx.room.withTransaction
@@ -125,6 +126,42 @@ class PrayerRepository(
             prayerType = checkIn.prayerType,
             uploadedUpdatedAtMillis = checkIn.updatedAtMillis
         ) > 0
+    }
+
+    suspend fun restoreCheckInFromCloud(
+        profileId: String,
+        cloudCheckIn: PrayerCheckInEntity
+    ) {
+        require(profileId.isNotBlank())
+        require(cloudCheckIn.profileId == profileId) {
+            "Profile ID data Cloud tidak sesuai."
+        }
+
+        validateCheckIn(cloudCheckIn)
+
+        database.withTransaction {
+            val localCheckIn = checkInDao.findCheckIn(
+                profileId = profileId,
+                prayerDate = cloudCheckIn.prayerDate,
+                prayerType = cloudCheckIn.prayerType
+            )
+
+            if (
+                localCheckIn == null ||
+                cloudCheckIn.updatedAtMillis > localCheckIn.updatedAtMillis
+            ) {
+                checkInDao.upsert(
+                    cloudCheckIn.copy(isSynced = true)
+                )
+            } else if (
+                cloudCheckIn.updatedAtMillis == localCheckIn.updatedAtMillis &&
+                localCheckIn.isSynced
+            ) {
+                checkInDao.upsert(
+                    cloudCheckIn.copy(isSynced = true)
+                )
+            }
+        }
     }
 
     suspend fun saveSchedules(

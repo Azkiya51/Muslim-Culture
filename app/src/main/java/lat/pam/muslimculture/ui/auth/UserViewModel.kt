@@ -1,3 +1,4 @@
+
 package lat.pam.muslimculture.ui.auth
 
 import androidx.lifecycle.ViewModel
@@ -29,8 +30,7 @@ data class UserUiState(
 
 class UserViewModel(
     private val userRepository: UserRepository,
-    private val firestoreSyncRepository: FirestoreSyncRepository,
-    private val enqueueSync: () -> Unit = {}
+    private val firestoreSyncRepository: FirestoreSyncRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(UserUiState())
@@ -74,8 +74,6 @@ class UserViewModel(
                     }
 
                     if (user != null) {
-                        enqueueSync()
-
                         syncPendingData(
                             profileId = profileId,
                             expectedUid = user.uid

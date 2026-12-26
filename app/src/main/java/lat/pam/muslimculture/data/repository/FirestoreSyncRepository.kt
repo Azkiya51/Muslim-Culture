@@ -11,6 +11,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Transaction
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -20,6 +22,11 @@ import lat.pam.muslimculture.data.local.entity.StreakStateEntity
 data class SyncSummary(
     val uploadedCheckIns: Int,
     val uploadedStreak: Boolean
+)
+
+private data class CloudWriteResult(
+    val uploaded: Boolean,
+    val cloudData: Map<String, Any?>? = null
 )
 
 class FirestoreSyncRepository(
@@ -39,7 +46,7 @@ class FirestoreSyncRepository(
     suspend fun syncPendingData(
         profileId: String,
         expectedUid: String = profileId
-    ): SyncSummary {
+    ): SyncSummary = syncMutex.withLock {
         require(profileId.isNotBlank()) {
             "Profile ID tidak boleh kosong."
         }
@@ -66,18 +73,32 @@ class FirestoreSyncRepository(
             currentCoroutineContext().ensureActive()
             ensureExpectedUser(expectedUid)
 
-            val uploaded = uploadCheckIn(checkIn, expectedUid)
+            val result = uploadCheckIn(checkIn, expectedUid)
 
             currentCoroutineContext().ensureActive()
             ensureExpectedUser(expectedUid)
 
-            if (uploaded) {
+            if (result.uploaded) {
                 val markedAsSynced =
                     prayerRepository.markCheckInSyncedIfUnchanged(checkIn)
 
                 if (markedAsSynced) {
                     uploadedCheckIns++
                 }
+            } else if (result.cloudData != null) {
+                val cloudCheckIn = parseCloudCheckIn(
+                    profileId,
+                    result.cloudData
+                )
+
+                ensureExpectedUser(expectedUid)
+
+                prayerRepository.restoreCheckInFromCloud(
+                    profileId,
+                    cloudCheckIn
+                )
+
+                ensureExpectedUser(expectedUid)
             }
         }
 
@@ -91,7 +112,7 @@ class FirestoreSyncRepository(
             currentCoroutineContext().ensureActive()
             ensureExpectedUser(expectedUid)
 
-            val uploaded = uploadStreak(
+            val result = uploadStreak(
                 profileId,
                 pendingStreak,
                 expectedUid
@@ -100,18 +121,32 @@ class FirestoreSyncRepository(
             currentCoroutineContext().ensureActive()
             ensureExpectedUser(expectedUid)
 
-            if (uploaded) {
+            if (result.uploaded) {
                 uploadedStreak = streakRepository.markSyncedIfUnchanged(
                     profileId = profileId,
                     uploadedUpdatedAtMillis = pendingStreak.updatedAtMillis
                 )
+            } else if (result.cloudData != null) {
+                val cloudStreak = parseCloudStreak(
+                    profileId,
+                    result.cloudData
+                )
+
+                ensureExpectedUser(expectedUid)
+
+                streakRepository.restoreStreakFromCloud(
+                    profileId,
+                    cloudStreak
+                )
+
+                ensureExpectedUser(expectedUid)
             }
         }
 
         currentCoroutineContext().ensureActive()
         ensureExpectedUser(expectedUid)
 
-        return SyncSummary(
+        SyncSummary(
             uploadedCheckIns = uploadedCheckIns,
             uploadedStreak = uploadedStreak
         )
@@ -129,7 +164,7 @@ class FirestoreSyncRepository(
     private suspend fun uploadCheckIn(
         checkIn: PrayerCheckInEntity,
         expectedUid: String
-    ): Boolean {
+    ): CloudWriteResult {
         ensureExpectedUser(expectedUid)
 
         val documentId = "${checkIn.prayerDate}_${checkIn.prayerType}"
@@ -152,21 +187,21 @@ class FirestoreSyncRepository(
             "updatedAtMillis" to checkIn.updatedAtMillis
         )
 
-        val uploaded = writeIfNewer(
+        val result = writeIfNewer(
             documentReference = documentReference,
             updatedAtMillis = checkIn.updatedAtMillis,
             data = data
         )
 
         ensureExpectedUser(expectedUid)
-        return uploaded
+        return result
     }
 
     private suspend fun uploadStreak(
         profileId: String,
         streak: StreakStateEntity,
         expectedUid: String
-    ): Boolean {
+    ): CloudWriteResult {
         ensureExpectedUser(expectedUid)
 
         val documentReference = firestore
@@ -182,29 +217,31 @@ class FirestoreSyncRepository(
             "updatedAtMillis" to streak.updatedAtMillis
         )
 
-        val uploaded = writeIfNewer(
+        val result = writeIfNewer(
             documentReference = documentReference,
             updatedAtMillis = streak.updatedAtMillis,
             data = data
         )
 
         ensureExpectedUser(expectedUid)
-        return uploaded
+        return result
     }
 
     private suspend fun writeIfNewer(
         documentReference: DocumentReference,
         updatedAtMillis: Long,
         data: Map<String, Any?>
-    ): Boolean {
+    ): CloudWriteResult {
         val injectedWriter = transactionWriter
 
         if (injectedWriter != null) {
-            return injectedWriter(
+            val uploaded = injectedWriter(
                 documentReference,
                 updatedAtMillis,
                 data
             )
+
+            return CloudWriteResult(uploaded = uploaded)
         }
 
         return firestore.runTransaction { transaction: Transaction ->
@@ -212,18 +249,92 @@ class FirestoreSyncRepository(
             val cloudUpdatedAtMillis =
                 snapshot.getLong("updatedAtMillis")
 
-            val cloudIsNewerOrEqual =
+            val cloudIsStrictlyNewer =
                 snapshot.exists() &&
                     cloudUpdatedAtMillis != null &&
-                    cloudUpdatedAtMillis >= updatedAtMillis
+                    cloudUpdatedAtMillis > updatedAtMillis
 
-            if (cloudIsNewerOrEqual) {
-                false
+            if (cloudIsStrictlyNewer) {
+                CloudWriteResult(
+                    uploaded = false,
+                    cloudData = snapshot.data
+                )
             } else {
                 transaction.set(documentReference, data)
-                true
+
+                CloudWriteResult(
+                    uploaded = true
+                )
             }
         }.awaitResult()
+    }
+
+    private fun parseCloudCheckIn(
+        profileId: String,
+        data: Map<String, Any?>
+    ): PrayerCheckInEntity {
+        val prayerDate = data.requiredString("prayerDate")
+        val prayerType = data.requiredString("prayerType")
+
+        return PrayerCheckInEntity(
+            profileId = profileId,
+            prayerDate = prayerDate,
+            prayerType = prayerType,
+            scheduledAtMillis = data.requiredLong("scheduledAtMillis"),
+            checkedInAtMillis = data.requiredLong("checkedInAtMillis"),
+            zoneId = data.requiredString("zoneId"),
+            isOnTime = data.requiredBoolean("isOnTime"),
+            isCongregation = data.requiredBoolean("isCongregation"),
+            jamaType = data["jamaType"] as? String,
+            updatedAtMillis = data.requiredLong("updatedAtMillis"),
+            isSynced = true
+        )
+    }
+
+    private fun parseCloudStreak(
+        profileId: String,
+        data: Map<String, Any?>
+    ): StreakStateEntity {
+        return StreakStateEntity(
+            profileId = profileId,
+            dailyOrangeStreak = data.requiredLong(
+                "dailyOrangeStreak"
+            ).toInt(),
+            onTimeBlueStreak = data.requiredLong(
+                "onTimeBlueStreak"
+            ).toInt(),
+            lastFinalizedPrayerDate =
+                data["lastFinalizedPrayerDate"] as? String,
+            updatedAtMillis = data.requiredLong("updatedAtMillis"),
+            isSynced = true
+        )
+    }
+
+    private fun Map<String, Any?>.requiredString(
+        key: String
+    ): String {
+        return this[key] as? String
+            ?: throw IllegalStateException(
+                "Data Cloud tidak valid: $key tidak tersedia."
+            )
+    }
+
+    private fun Map<String, Any?>.requiredLong(
+        key: String
+    ): Long {
+        return (this[key] as? Number)?.toLong()
+            ?: throw IllegalStateException(
+                "Data Cloud tidak valid: $key tidak tersedia."
+            )
+    }
+
+    private fun Map<String, Any?>.requiredBoolean(
+        key: String
+    ): Boolean {
+        return this[key] as? Boolean
+            ?: throw IllegalStateException(
+                "Data Cloud tidak valid: $key tidak tersedia."
+            )
     }
 
     private fun isNetworkAvailable(): Boolean {
@@ -259,5 +370,9 @@ class FirestoreSyncRepository(
                 }
             }
         }
+    }
+
+    private companion object {
+        val syncMutex = Mutex()
     }
 }

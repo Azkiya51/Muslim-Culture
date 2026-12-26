@@ -1,3 +1,4 @@
+
 package lat.pam.muslimculture
 
 import android.app.Application
@@ -35,11 +36,11 @@ class MuslimCultureApplication : Application() {
                 database.prayerCheckInDao().observeAllPendingSync(),
                 database.streakStateDao().observeAllPendingSync()
             ) { pendingCheckIns, pendingStreaks ->
-                pendingCheckIns.size to pendingStreaks.size
+                pendingCheckIns to pendingStreaks
             }
                 .distinctUntilChanged()
-                .collect { (checkInCount, streakCount) ->
-                    if (checkInCount > 0 || streakCount > 0) {
+                .collect { (pendingCheckIns, pendingStreaks) ->
+                    if (pendingCheckIns.isNotEmpty() || pendingStreaks.isNotEmpty()) {
                         SyncScheduler.enqueueOneTimeSync(this@MuslimCultureApplication)
                     }
                 }

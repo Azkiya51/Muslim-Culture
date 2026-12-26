@@ -10,7 +10,7 @@ Pastikan perangkat pengembangan memiliki:
 - npm
 - Firebase CLI
 - Android SDK
-- Android Emulator atau perangkat Android
+- Android Emulator
 
 Periksa instalasi:
 
@@ -36,33 +36,32 @@ Biarkan emulator tetap berjalan selama pengujian aplikasi.
 
 ## 3. Menghubungkan Android Emulator
 
-Buka PowerShell kedua dan periksa perangkat:
+Aplikasi debug menggunakan alamat host khusus Android Emulator:
 
-    & "D:\AndroidSDK\platform-tools\adb.exe" devices
+    10.0.2.2
 
-Gunakan serial perangkat yang muncul. Contoh:
+Alamat tersebut merupakan alias untuk mengakses localhost komputer pengembangan.
 
-    $ADB = "D:\AndroidSDK\platform-tools\adb.exe"
-    $DEVICE = "emulator-5554"
+Konfigurasi aplikasi pada `MuslimCultureApplication.kt`:
 
-    & $ADB -s $DEVICE reverse tcp:9099 tcp:9099
-    & $ADB -s $DEVICE reverse tcp:8080 tcp:8080
+- Authentication: `10.0.2.2:9099`
+- Firestore: `10.0.2.2:8080`
 
-Sesuaikan `$DEVICE` dengan serial perangkat yang digunakan.
-
-Pemetaan port perlu dilakukan kembali apabila Android Emulator dimulai ulang.
+Jangan mengganti alamat tersebut menjadi `127.0.0.1`, karena alamat itu menunjuk ke Android Emulator sendiri, bukan komputer pengembangan.
 
 ## 4. Instrumentation Test Sinkronisasi
 
-Pastikan Firebase Emulator berjalan dan Android Emulator sudah terhubung.
+Pastikan Firebase Emulator berjalan dan Android Emulator sudah aktif.
 
-Jalankan:
+Untuk menjalankan pengujian sinkronisasi:
 
     cd D:\Muslim-Culture
 
     .\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=lat.pam.muslimculture.data.repository.FirestoreSyncRepositoryTest"
 
-Pengujian ini memeriksa autentikasi, sinkronisasi data, pergantian akun, dan perlindungan data cloud.
+Untuk menjalankan seluruh instrumentation test:
+
+    .\gradlew.bat connectedDebugAndroidTest
 
 ## 5. Firestore Security Rules Test
 
@@ -86,7 +85,7 @@ Perintah tersebut menjalankan unit test serta build debug dan release.
 ## 7. Catatan Keamanan
 
 - Gunakan Firebase Emulator untuk pengujian lokal.
-- Konfigurasi cleartext untuk emulator hanya digunakan pada source debug.
+- Konfigurasi emulator hanya digunakan pada build debug.
 - Jangan menggunakan kredensial akun pribadi untuk pengujian.
 - Jangan menggunakan konfigurasi debug sebagai pengganti konfigurasi release.
 - Pengujian emulator lokal tidak menggantikan pengujian pada Firebase project release.
