@@ -1,3 +1,4 @@
+
 package lat.pam.muslimculture.data.repository
 
 import androidx.room.withTransaction
@@ -68,5 +69,38 @@ class StreakRepository(
             profileId = profileId,
             uploadedUpdatedAtMillis = uploadedUpdatedAtMillis
         ) > 0
+    }
+
+    suspend fun restoreStreakFromCloud(
+        profileId: String,
+        cloudStreak: StreakStateEntity
+    ) {
+        require(profileId.isNotBlank())
+        require(cloudStreak.profileId == profileId) {
+            "Profile ID data Cloud tidak sesuai."
+        }
+        require(cloudStreak.dailyOrangeStreak >= 0)
+        require(cloudStreak.onTimeBlueStreak >= 0)
+        require(cloudStreak.updatedAtMillis > 0L)
+
+        database.withTransaction {
+            val localStreak = streakDao.getState(profileId)
+
+            if (
+                localStreak == null ||
+                cloudStreak.updatedAtMillis > localStreak.updatedAtMillis
+            ) {
+                streakDao.upsert(
+                    cloudStreak.copy(isSynced = true)
+                )
+            } else if (
+                cloudStreak.updatedAtMillis == localStreak.updatedAtMillis &&
+                localStreak.isSynced
+            ) {
+                streakDao.upsert(
+                    cloudStreak.copy(isSynced = true)
+                )
+            }
+        }
     }
 }

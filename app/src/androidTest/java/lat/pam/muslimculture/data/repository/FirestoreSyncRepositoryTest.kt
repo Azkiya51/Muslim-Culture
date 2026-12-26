@@ -1,3 +1,4 @@
+
 package lat.pam.muslimculture.data.repository
 
 import androidx.room.Room
@@ -175,108 +176,126 @@ class FirestoreSyncRepositoryTest {
         }
 
     @Test
-    fun newerCloudDataIsNotOverwrittenByPendingLocalData(): Unit =
-        runBlocking {
-            val database = createDatabase()
+    fun newerCloudDataIsRestoredIntoRoom(): Unit = runBlocking {
+        val database = createDatabase()
 
-            try {
-                val uid = createAccount()
+        try {
+            val uid = createAccount()
 
-                val prayerRepository = PrayerRepository(database)
-                val streakRepository = StreakRepository(database)
+            val prayerRepository = PrayerRepository(database)
+            val streakRepository = StreakRepository(database)
 
-                assertTrue(
-                    prayerRepository.recordCheckIn(
-                        createPendingCheckIn(uid)
-                    )
+            assertTrue(
+                prayerRepository.recordCheckIn(
+                    createPendingCheckIn(uid)
                 )
+            )
 
-                streakRepository.updateState(uid) {
-                    it.copy(
-                        dailyOrangeStreak = 3,
-                        onTimeBlueStreak = 2
-                    )
-                }
-
-                val newerCloudTimestamp = Long.MAX_VALUE
-
-                val checkInReference = firestore
-                    .collection("users")
-                    .document(uid)
-                    .collection("prayerCheckIns")
-                    .document("2026-12-25_SUBUH")
-
-                Tasks.await(
-                    checkInReference.set(
-                        mapOf(
-                            "prayerDate" to "2026-12-25",
-                            "prayerType" to "SUBUH",
-                            "checkedInAtMillis" to 999L,
-                            "updatedAtMillis" to newerCloudTimestamp
-                        )
-                    )
+            streakRepository.updateState(uid) {
+                it.copy(
+                    dailyOrangeStreak = 3,
+                    onTimeBlueStreak = 2
                 )
-
-                val streakReference = firestore
-                    .collection("users")
-                    .document(uid)
-                    .collection("streak")
-                    .document("current")
-
-                Tasks.await(
-                    streakReference.set(
-                        mapOf(
-                            "dailyOrangeStreak" to 99,
-                            "onTimeBlueStreak" to 88,
-                            "updatedAtMillis" to newerCloudTimestamp
-                        )
-                    )
-                )
-
-                val repository = createRepository(database)
-                val summary = repository.syncPendingData(uid)
-
-                assertEquals(0, summary.uploadedCheckIns)
-                assertFalse(summary.uploadedStreak)
-
-                val cloudCheckIn = Tasks.await(checkInReference.get())
-
-                assertEquals(
-                    999L,
-                    cloudCheckIn.getLong("checkedInAtMillis")
-                )
-                assertEquals(
-                    newerCloudTimestamp,
-                    cloudCheckIn.getLong("updatedAtMillis")
-                )
-
-                val cloudStreak = Tasks.await(streakReference.get())
-
-                assertEquals(
-                    99L,
-                    cloudStreak.getLong("dailyOrangeStreak")
-                )
-                assertEquals(
-                    88L,
-                    cloudStreak.getLong("onTimeBlueStreak")
-                )
-                assertEquals(
-                    newerCloudTimestamp,
-                    cloudStreak.getLong("updatedAtMillis")
-                )
-
-                assertEquals(
-                    1,
-                    prayerRepository.getPendingSync(uid).size
-                )
-
-                assertNotNull(
-                    streakRepository.getPendingSync(uid)
-                )
-            } finally {
-                database.close()
             }
+
+            val newerCloudTimestamp = 1898150100000L
+
+            val checkInReference = firestore
+                .collection("users")
+                .document(uid)
+                .collection("prayerCheckIns")
+                .document("2026-12-25_SUBUH")
+
+            Tasks.await(
+                checkInReference.set(
+                    mapOf(
+                        "prayerDate" to "2026-12-25",
+                        "prayerType" to "SUBUH",
+                        "scheduledAtMillis" to 1798150000000L,
+                        "checkedInAtMillis" to 1898150100000L,
+                        "zoneId" to "Asia/Jakarta",
+                        "isOnTime" to false,
+                        "isCongregation" to true,
+                        "jamaType" to null,
+                        "updatedAtMillis" to newerCloudTimestamp
+                    )
+                )
+            )
+
+            val streakReference = firestore
+                .collection("users")
+                .document(uid)
+                .collection("streak")
+                .document("current")
+
+            Tasks.await(
+                streakReference.set(
+                    mapOf(
+                        "dailyOrangeStreak" to 99,
+                        "onTimeBlueStreak" to 88,
+                        "lastFinalizedPrayerDate" to "2026-12-24",
+                        "updatedAtMillis" to newerCloudTimestamp
+                    )
+                )
+            )
+
+            val repository = createRepository(database)
+            val summary = repository.syncPendingData(uid)
+
+            assertEquals(0, summary.uploadedCheckIns)
+            assertFalse(summary.uploadedStreak)
+
+            val cloudCheckIn = Tasks.await(checkInReference.get())
+
+            assertEquals(
+                newerCloudTimestamp,
+                cloudCheckIn.getLong("updatedAtMillis")
+            )
+
+            val restoredCheckIn = prayerRepository.findCheckIn(
+                profileId = uid,
+                prayerDate = "2026-12-25",
+                prayerType = "SUBUH"
+            )
+
+            assertNotNull(restoredCheckIn)
+            assertEquals(
+                1898150100000L,
+                restoredCheckIn!!.checkedInAtMillis
+            )
+            assertFalse(restoredCheckIn.isOnTime)
+            assertTrue(restoredCheckIn.isCongregation)
+            assertTrue(restoredCheckIn.isSynced)
+
+            assertTrue(
+                prayerRepository.getPendingSync(uid).isEmpty()
+            )
+
+            val cloudStreak = Tasks.await(streakReference.get())
+
+            assertEquals(
+                99L,
+                cloudStreak.getLong("dailyOrangeStreak")
+            )
+
+            val restoredStreak = streakRepository.getState(uid)
+
+            assertEquals(99, restoredStreak.dailyOrangeStreak)
+            assertEquals(88, restoredStreak.onTimeBlueStreak)
+            assertEquals(
+                "2026-12-24",
+                restoredStreak.lastFinalizedPrayerDate
+            )
+            assertEquals(
+                newerCloudTimestamp,
+                restoredStreak.updatedAtMillis
+            )
+            assertTrue(restoredStreak.isSynced)
+            assertNull(streakRepository.getPendingSync(uid))
+        } finally {
+            database.close()
         }
+    }
 
     @Test
     fun anonymousProfileCannotBeUploaded(): Unit = runBlocking {
@@ -415,8 +434,6 @@ class FirestoreSyncRepositoryTest {
                     }
                 )
 
-                // Tangkap exception di dalam child coroutine.
-                // Dengan begitu, exception tidak membatalkan runBlocking.
                 val syncJob = async {
                     runCatching {
                         repository.syncPendingData(
@@ -426,22 +443,18 @@ class FirestoreSyncRepositoryTest {
                     }
                 }
 
-                // Tunggu sampai upload benar-benar sedang berlangsung.
                 uploadStarted.await()
 
-                // Ganti sesi dari akun pertama ke akun kedua.
                 auth.signOut()
                 val secondUid = createAccount()
 
                 assertFalse(firstUid == secondUid)
                 assertEquals(secondUid, auth.currentUser?.uid)
 
-                // Lepaskan operasi upload yang sebelumnya ditahan.
                 finishUpload.complete(true)
 
                 val syncResult = syncJob.await()
 
-                // Sinkronisasi harus gagal karena akun berubah.
                 assertTrue(
                     "Sinkronisasi seharusnya gagal setelah akun berubah.",
                     syncResult.isFailure
@@ -458,7 +471,6 @@ class FirestoreSyncRepositoryTest {
                     syncError!!.message!!.contains("akun berubah")
                 )
 
-                // Data milik akun pertama harus tetap pending.
                 val pendingCheckIns =
                     prayerRepository.getPendingSync(firstUid)
 
@@ -475,12 +487,12 @@ class FirestoreSyncRepositoryTest {
         @JvmStatic
         fun configureFirebaseEmulators() {
             FirebaseAuth.getInstance().useEmulator(
-                "127.0.0.1",
+                "10.0.2.2",
                 9099
             )
 
             FirebaseFirestore.getInstance().useEmulator(
-                "127.0.0.1",
+                "10.0.2.2",
                 8080
             )
         }

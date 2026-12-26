@@ -1,6 +1,5 @@
 package lat.pam.muslimculture
 
-import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -26,8 +25,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import lat.pam.muslimculture.data.repository.FirestoreSyncRepository
 import lat.pam.muslimculture.data.repository.PrayerRepository
@@ -41,8 +38,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        configureFirebaseEmulatorIfDebug()
 
         val database = MuslimCultureDatabase.getInstance(
             applicationContext
@@ -174,29 +169,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun configureFirebaseEmulatorIfDebug() {
-        val isDebuggable =
-            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
-
-        if (!isDebuggable) return
-
-        synchronized(firebaseEmulatorLock) {
-            if (firebaseEmulatorsConfigured) return
-
-            FirebaseAuth.getInstance().useEmulator(
-                "127.0.0.1",
-                9099
-            )
-
-            FirebaseFirestore.getInstance().useEmulator(
-                "127.0.0.1",
-                8080
-            )
-
-            firebaseEmulatorsConfigured = true
-        }
-    }
-
     private class UserViewModelFactory(
         private val userRepository: UserRepository,
         private val firestoreSyncRepository: FirestoreSyncRepository
@@ -218,12 +190,5 @@ class MainActivity : ComponentActivity() {
                 "Unknown ViewModel class: ${modelClass.name}"
             )
         }
-    }
-
-    companion object {
-        private val firebaseEmulatorLock = Any()
-
-        @Volatile
-        private var firebaseEmulatorsConfigured = false
     }
 }
