@@ -65,7 +65,8 @@ interface PrayerCheckInDao {
 
     @Query("""
         SELECT * FROM prayer_check_ins
-        WHERE profileId = :profileId AND isSynced = 0
+        WHERE profileId = :profileId
+        AND isSynced = 0
         ORDER BY updatedAtMillis ASC
     """)
     suspend fun getPendingSync(
@@ -73,10 +74,26 @@ interface PrayerCheckInDao {
     ): List<PrayerCheckInEntity>
 
     @Query("""
-    SELECT * FROM prayer_check_ins
-    WHERE profileId = :profileId
-    ORDER BY prayerDate ASC, scheduledAtMillis ASC
-""")
+        UPDATE prayer_check_ins
+        SET isSynced = 1
+        WHERE profileId = :profileId
+        AND prayerDate = :prayerDate
+        AND prayerType = :prayerType
+        AND updatedAtMillis = :uploadedUpdatedAtMillis
+        AND isSynced = 0
+    """)
+    suspend fun markSyncedIfUnchanged(
+        profileId: String,
+        prayerDate: String,
+        prayerType: String,
+        uploadedUpdatedAtMillis: Long
+    ): Int
+
+    @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE profileId = :profileId
+        ORDER BY prayerDate ASC, scheduledAtMillis ASC
+    """)
     suspend fun getAllByProfile(
         profileId: String
     ): List<PrayerCheckInEntity>

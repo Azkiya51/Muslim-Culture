@@ -49,4 +49,24 @@ class StreakRepository(
             result
         }
     }
+
+    suspend fun getPendingSync(
+        profileId: String
+    ): StreakStateEntity? {
+        require(profileId.isNotBlank())
+
+        return streakDao.getPendingSync(profileId)
+    }
+
+    suspend fun markSyncedIfUnchanged(
+        profileId: String,
+        uploadedUpdatedAtMillis: Long
+    ): Boolean {
+        require(profileId.isNotBlank())
+
+        return streakDao.markSyncedIfUnchanged(
+            profileId = profileId,
+            uploadedUpdatedAtMillis = uploadedUpdatedAtMillis
+        ) > 0
+    }
 }

@@ -24,6 +24,8 @@ import lat.pam.muslimculture.R
 import lat.pam.muslimculture.core.theme.SenjaTheme
 import lat.pam.muslimculture.ui.components.SenjaPanel
 import lat.pam.muslimculture.ui.home.HomeScreen
+import lat.pam.muslimculture.ui.auth.AuthScreen
+import lat.pam.muslimculture.ui.auth.UserUiState
 
 enum class AppRoute(val label: String, val icon: Int = 0) {
     HOME("Beranda", R.drawable.mc_beranda),
@@ -38,7 +40,11 @@ enum class AppRoute(val label: String, val icon: Int = 0) {
 private val tabs = listOf(AppRoute.HOME, AppRoute.QIBLA, AppRoute.CIRCLE, AppRoute.STATISTICS)
 
 @Composable
-fun MuslimCultureApp() {
+fun MuslimCultureApp(
+    account: UserUiState? = null,
+    onAuthenticate: ((String, String, Boolean, (String?) -> Unit) -> Unit)? = null,
+    onLogout: () -> Unit = {}
+) {
     SenjaTheme {
         var tab by rememberSaveable { mutableStateOf(AppRoute.HOME.name) }
         var overlay by rememberSaveable { mutableStateOf<String?>(null) }
@@ -52,7 +58,12 @@ fun MuslimCultureApp() {
                 else -> tab = AppRoute.HOME.name
             }
         }
-        BackHandler(enabled = route != AppRoute.HOME) { goBack() }
+        LaunchedEffect(account?.currentUser?.uid, route) {
+            if (route == AppRoute.AUTH && account?.currentUser != null) goBack()
+        }
+        BackHandler(enabled = route != AppRoute.HOME) {
+            if (account?.isAuthenticating != true) goBack()
+        }
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
@@ -64,6 +75,8 @@ fun MuslimCultureApp() {
                 Column(Modifier.fillMaxSize().padding(padding).testTag("route_" + route.name)) {
                     if (route == AppRoute.HOME) {
                         HomeScreen(onSettings = { overlay = AppRoute.SETTINGS.name })
+                    } else if (route == AppRoute.AUTH && onAuthenticate != null) {
+                        AuthScreen(onSubmit = onAuthenticate, onCancel = { goBack() })
                     } else {
                         Column(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
@@ -79,7 +92,11 @@ fun MuslimCultureApp() {
                                 AppRoute.CIRCLE -> SenjaPanel {
                                     Text("Circle ibadah", style = MaterialTheme.typography.titleMedium)
                                     Text("Kelompok ibadah akan tersedia setelah integrasi akun.")
-                                    Button(onClick = { authFromSettings = false; overlay = AppRoute.AUTH.name }) { Text("Masuk") }
+                                    if (account?.currentUser == null) {
+                                        Button(onClick = { authFromSettings = false; overlay = AppRoute.AUTH.name }) { Text("Masuk") }
+                                    } else {
+                                        Text("Akun terhubung. Fitur Circle belum tersedia.")
+                                    }
                                 }
                                 AppRoute.STATISTICS -> SenjaPanel {
                                     Text("Riwayat ibadah", style = MaterialTheme.typography.titleMedium)
@@ -90,8 +107,21 @@ fun MuslimCultureApp() {
                                     Text("Tampilan mengikuti tema terang atau gelap perangkat.")
                                     OutlinedButton(onClick = { overlay = AppRoute.ALARM.name },
                                         modifier = Modifier.fillMaxWidth()) { Text("Pengaturan alarm") }
-                                    OutlinedButton(onClick = { authFromSettings = true; overlay = AppRoute.AUTH.name },
-                                        modifier = Modifier.fillMaxWidth()) { Text("Akun / Masuk") }
+                                    if (account?.currentUser != null) {
+                                        Text(account.currentUser.email ?: "Pengguna")
+                                        OutlinedButton(onClick = onLogout,
+                                            modifier = Modifier.fillMaxWidth()) { Text("Keluar akun") }
+                                    } else {
+                                        OutlinedButton(onClick = { authFromSettings = true; overlay = AppRoute.AUTH.name },
+                                            modifier = Modifier.fillMaxWidth()) { Text("Akun / Masuk") }
+                                    }
+                                    if (account != null) {
+                                        if (!account.isIdentityReady) Text(account.errorMessage ?: "Memuat identitas profil...")
+                                        if (account.isSyncing) Text("Menyinkronkan data...")
+                                        account.syncErrorMessage?.let {
+                                            Text("Sinkronisasi gagal: $it", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
                                 }
                                 AppRoute.ALARM -> SenjaPanel {
                                     Text("Pengingat shalat", style = MaterialTheme.typography.titleMedium)

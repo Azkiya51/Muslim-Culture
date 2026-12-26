@@ -1,17 +1,117 @@
 package lat.pam.muslimculture
 
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.CreationExtras
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.repository.FirestoreSyncRepository
+import lat.pam.muslimculture.data.repository.PrayerRepository
+import lat.pam.muslimculture.data.repository.StreakRepository
+import lat.pam.muslimculture.data.repository.UserRepository
+import lat.pam.muslimculture.ui.auth.UserViewModel
 import lat.pam.muslimculture.ui.navigation.MuslimCultureApp
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         enableEdgeToEdge()
+        configureFirebaseEmulatorIfDebug()
+
+        val database = MuslimCultureDatabase.getInstance(
+            applicationContext
+        )
+
+        val prayerRepository = PrayerRepository(database)
+        val streakRepository = StreakRepository(database)
+
+        val userRepository = UserRepository(applicationContext)
+
+        val firestoreSyncRepository = FirestoreSyncRepository(
+            context = applicationContext,
+            prayerRepository = prayerRepository,
+            streakRepository = streakRepository
+        )
+
+        val userViewModel = ViewModelProvider(
+            this,
+            UserViewModelFactory(
+                userRepository = userRepository,
+                firestoreSyncRepository = firestoreSyncRepository
+            )
+        )[UserViewModel::class.java]
+
         setContent {
-            MuslimCultureApp()
+            val uiState by userViewModel.uiState.collectAsState()
+
+            MuslimCultureApp(
+                account = uiState,
+                onAuthenticate = userViewModel::authenticate,
+                onLogout = userViewModel::logout
+            )
         }
+    }
+
+    private fun configureFirebaseEmulatorIfDebug() {
+        val isDebuggable =
+            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+        if (!isDebuggable) return
+
+        synchronized(firebaseEmulatorLock) {
+            if (firebaseEmulatorsConfigured) return
+
+            FirebaseAuth.getInstance().useEmulator(
+                "127.0.0.1",
+                9099
+            )
+
+            FirebaseFirestore.getInstance().useEmulator(
+                "127.0.0.1",
+                8080
+            )
+
+            firebaseEmulatorsConfigured = true
+        }
+    }
+
+    private class UserViewModelFactory(
+        private val userRepository: UserRepository,
+        private val firestoreSyncRepository: FirestoreSyncRepository
+    ) : ViewModelProvider.Factory {
+
+        override fun <T : ViewModel> create(
+            modelClass: Class<T>,
+            extras: CreationExtras
+        ): T {
+            if (modelClass.isAssignableFrom(UserViewModel::class.java)) {
+                @Suppress("UNCHECKED_CAST")
+                return UserViewModel(
+                    userRepository = userRepository,
+                    firestoreSyncRepository = firestoreSyncRepository
+                ) as T
+            }
+
+            throw IllegalArgumentException(
+                "Unknown ViewModel class: ${modelClass.name}"
+            )
+        }
+    }
+
+    companion object {
+        private val firebaseEmulatorLock = Any()
+
+        @Volatile
+        private var firebaseEmulatorsConfigured = false
     }
 }
