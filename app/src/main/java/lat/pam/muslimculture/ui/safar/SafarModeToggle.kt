@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.domain.worship.WorshipCoordinator
+import androidx.compose.ui.platform.LocalContext
 
 @Composable
 fun SafarModeToggle(
@@ -40,6 +43,13 @@ fun SafarModeToggle(
     key(profileId, preferencesRepository) {
 
         val scope = rememberCoroutineScope()
+        val context = LocalContext.current
+        val coordinator = remember(context, preferencesRepository) {
+            WorshipCoordinator(
+                MuslimCultureDatabase.getInstance(context),
+                preferencesRepository
+            )
+        }
 
         var isActive by remember {
             mutableStateOf<Boolean?>(null)
@@ -112,8 +122,7 @@ fun SafarModeToggle(
 
                         try {
 
-                            preferencesRepository
-                                .setSafarActive(
+                            coordinator.setSafarActive(
                                     profileId = profileId,
                                     active = requestedActive
                                 )

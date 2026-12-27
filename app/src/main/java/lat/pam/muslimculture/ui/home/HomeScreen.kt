@@ -41,6 +41,7 @@ import lat.pam.muslimculture.domain.prayer.PrayerOccurrence
 import lat.pam.muslimculture.domain.checkin.CheckInResult
 import lat.pam.muslimculture.ui.checkin.PrayerCheckInDialog
 import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
+import lat.pam.muslimculture.ui.safar.SafarModeToggle
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import java.io.IOException
 import java.time.Instant
@@ -436,6 +437,14 @@ fun HomeScreen(
                             recovery.contextFor(profileId, today, zone)
                         else null
                     }
+                )
+            }
+        }
+        if (profileId != null) {
+            item {
+                SafarModeToggle(
+                    profileId = profileId,
+                    preferencesRepository = modePreferences
                 )
             }
         }
