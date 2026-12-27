@@ -1,4 +1,5 @@
 
+
 package lat.pam.muslimculture.ui.home
 
 import androidx.compose.foundation.Image
@@ -48,6 +49,7 @@ import lat.pam.muslimculture.ui.safar.SafarModeToggle
 import lat.pam.muslimculture.ui.safar.JamaCheckInDialog
 import lat.pam.muslimculture.domain.safar.JamaPair
 import lat.pam.muslimculture.domain.safar.JamaCheckInUseCase
+import lat.pam.muslimculture.domain.safar.JamaCheckInResult
 import lat.pam.muslimculture.domain.safar.JamaCheckInStatus
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import java.io.IOException
@@ -250,6 +252,39 @@ fun HomeScreen(
     val pendingJama = jamaTarget
     if (pendingJama != null && profileId != null && safarActive) {
         val (occurrence, pair) = pendingJama
+
+        fun validateJamaTarget(): JamaCheckInResult? {
+            if (!safarActive) {
+                return JamaCheckInResult(JamaCheckInStatus.SAFAR_INACTIVE)
+            }
+
+            if (!storageReady || storageError) {
+                return JamaCheckInResult(JamaCheckInStatus.SCHEDULE_NOT_FOUND)
+            }
+
+            val confirmationTime = System.currentTimeMillis()
+            val confirmationDate = Instant.ofEpochMilli(confirmationTime)
+                .atZone(zone)
+                .toLocalDate()
+
+            if (confirmationDate != today) {
+                return JamaCheckInResult(JamaCheckInStatus.INVALID_SCHEDULE)
+            }
+
+            val current = timeline?.statusAt(confirmationTime)?.active
+
+            if (
+                current == null ||
+                current.date != occurrence.date ||
+                current.locationKey != occurrence.locationKey ||
+                current.schedule.type !in setOf(pair.firstPrayer, pair.secondPrayer)
+            ) {
+                return JamaCheckInResult(JamaCheckInStatus.TOO_LATE)
+            }
+
+            return null
+        }
+
         JamaCheckInDialog(
             profileId = profileId,
             prayerDate = occurrence.date,
@@ -259,9 +294,18 @@ fun HomeScreen(
             onDismissRequest = { jamaTarget = null },
             onSuccess = { jamaTarget = null },
             onPreview = {
-                coordinator.previewJama(profileId, occurrence.date, pair, occurrence.locationKey)
+                validateJamaTarget() ?: coordinator.previewJama(
+                    profileId,
+                    occurrence.date,
+                    pair,
+                    occurrence.locationKey
+                )
             },
-            onExecute = { expected, first, second ->
+            onExecute = execute@{ expected, first, second ->
+                validateJamaTarget()?.let {
+                    return@execute it
+                }
+
                 val action = coordinator.checkInJama(
                     profileId = profileId,
                     prayerDate = occurrence.date,
