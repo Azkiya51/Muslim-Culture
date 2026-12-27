@@ -10,34 +10,79 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.google.firebase.auth.FirebaseAuth
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object SyncScheduler {
 
     private const val ONE_TIME_SYNC_WORK = "firestore_pending_sync"
     private const val PERIODIC_SYNC_WORK = "firestore_periodic_sync"
+    private const val PREFS_NAME = "muslim_culture_sync_guard"
+    private const val KEY_DELETING_UIDS = "deleting_uids"
 
-    @Volatile
-    private var deletingUid: String? = null
+    private val deletingUids: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun markDeletionInProgress(uid: String) {
-        deletingUid = uid
+        if (uid.isNotBlank()) {
+            deletingUids.add(uid)
+        }
+    }
+
+    fun markDeletionInProgress(context: Context, uid: String) {
+        if (uid.isBlank()) return
+        deletingUids.add(uid)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val updated = HashSet(prefs.getStringSet(KEY_DELETING_UIDS, emptySet()).orEmpty())
+        updated.add(uid)
+        prefs.edit().putStringSet(KEY_DELETING_UIDS, updated).apply()
     }
 
     fun clearDeletionInProgress(uid: String) {
-        if (deletingUid == uid) {
-            deletingUid = null
+        deletingUids.remove(uid)
+    }
+
+    fun clearDeletionInProgress(context: Context, uid: String) {
+        deletingUids.remove(uid)
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(KEY_DELETING_UIDS, emptySet()).orEmpty()
+        if (current.contains(uid)) {
+            val updated = HashSet(current)
+            updated.remove(uid)
+            prefs.edit().putStringSet(KEY_DELETING_UIDS, updated).apply()
         }
     }
 
     fun isDeletionInProgress(uid: String): Boolean =
-        deletingUid != null && deletingUid == uid
+        uid.isNotBlank() && deletingUids.contains(uid)
+
+    fun isDeletionInProgress(context: Context, uid: String): Boolean {
+        if (uid.isBlank()) return false
+        if (deletingUids.contains(uid)) return true
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val persisted = prefs.getStringSet(KEY_DELETING_UIDS, emptySet()).orEmpty()
+        if (persisted.contains(uid)) {
+            deletingUids.add(uid)
+            return true
+        }
+        return false
+    }
 
     fun cancelSyncForAccount(context: Context, uid: String) {
-        markDeletionInProgress(uid)
+        markDeletionInProgress(context, uid)
         val wm = WorkManager.getInstance(context.applicationContext)
         wm.cancelUniqueWork(ONE_TIME_SYNC_WORK)
         wm.cancelUniqueWork(PERIODIC_SYNC_WORK)
+    }
+
+    /**
+     * Restores WorkManager sync ONLY when account deletion definitely failed
+     * BEFORE the server acquired a deletion lock (e.g., wrong password or
+     * re-authentication failure).
+     */
+    fun restoreSyncAfterAbortedDeletion(context: Context, uid: String) {
+        clearDeletionInProgress(context, uid)
+        enqueuePeriodicSync(context)
+        enqueueOneTimeSync(context)
     }
 
     private fun networkConstraints(): Constraints =
@@ -47,7 +92,7 @@ object SyncScheduler {
 
     fun enqueueOneTimeSync(context: Context) {
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-        if (currentUid != null && isDeletionInProgress(currentUid)) {
+        if (currentUid != null && isDeletionInProgress(context, currentUid)) {
             return
         }
 
@@ -70,7 +115,7 @@ object SyncScheduler {
 
     fun enqueuePeriodicSync(context: Context) {
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-        if (currentUid != null && isDeletionInProgress(currentUid)) {
+        if (currentUid != null && isDeletionInProgress(context, currentUid)) {
             return
         }
 

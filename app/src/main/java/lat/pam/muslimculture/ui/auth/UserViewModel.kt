@@ -108,6 +108,10 @@ class UserViewModel(
             return
         }
 
+        if (userRepository.isDeletionInProgress(expectedUid)) {
+            return
+        }
+
         _uiState.update {
             it.copy(
                 isSyncing = true,

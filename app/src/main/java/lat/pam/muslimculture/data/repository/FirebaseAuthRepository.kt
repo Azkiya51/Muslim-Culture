@@ -14,6 +14,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 
+enum class AccountDeletionFailureStage {
+    PRE_LOCK_FAILURE,
+    AMBIGUOUS
+}
+
+class AccountDeletionException(
+    val stage: AccountDeletionFailureStage,
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
 class FirebaseAuthRepository(
     private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
@@ -85,12 +96,26 @@ class FirebaseAuthRepository(
         val email = user?.email
 
         if (user == null || email.isNullOrBlank()) {
-            onResult(Result.failure(Exception("Tidak ada akun aktif yang dapat dihapus.")))
+            onResult(
+                Result.failure(
+                    AccountDeletionException(
+                        AccountDeletionFailureStage.PRE_LOCK_FAILURE,
+                        "Tidak ada akun aktif yang dapat dihapus."
+                    )
+                )
+            )
             return
         }
 
         if (password.isBlank()) {
-            onResult(Result.failure(Exception("Password wajib diisi untuk verifikasi.")))
+            onResult(
+                Result.failure(
+                    AccountDeletionException(
+                        AccountDeletionFailureStage.PRE_LOCK_FAILURE,
+                        "Password wajib diisi untuk verifikasi."
+                    )
+                )
+            )
             return
         }
 
@@ -99,8 +124,12 @@ class FirebaseAuthRepository(
             if (!reauthTask.isSuccessful) {
                 onResult(
                     Result.failure(
-                        reauthTask.exception
-                            ?: Exception("Verifikasi password gagal.")
+                        AccountDeletionException(
+                            AccountDeletionFailureStage.PRE_LOCK_FAILURE,
+                            reauthTask.exception?.localizedMessage
+                                ?: "Verifikasi password gagal.",
+                            reauthTask.exception
+                        )
                     )
                 )
                 return@addOnCompleteListener
@@ -110,8 +139,12 @@ class FirebaseAuthRepository(
                 if (!tokenTask.isSuccessful) {
                     onResult(
                         Result.failure(
-                            tokenTask.exception
-                                ?: Exception("Gagal memperoleh token autentikasi.")
+                            AccountDeletionException(
+                                AccountDeletionFailureStage.PRE_LOCK_FAILURE,
+                                tokenTask.exception?.localizedMessage
+                                    ?: "Gagal memperoleh token autentikasi.",
+                                tokenTask.exception
+                            )
                         )
                     )
                     return@addOnCompleteListener
@@ -119,7 +152,14 @@ class FirebaseAuthRepository(
 
                 val idToken = tokenTask.result?.token
                 if (idToken.isNullOrBlank()) {
-                    onResult(Result.failure(Exception("Token autentikasi tidak valid.")))
+                    onResult(
+                        Result.failure(
+                            AccountDeletionException(
+                                AccountDeletionFailureStage.PRE_LOCK_FAILURE,
+                                "Token autentikasi tidak valid."
+                            )
+                        )
+                    )
                     return@addOnCompleteListener
                 }
 
@@ -182,7 +222,10 @@ class FirebaseAuthRepository(
                     if (body.isBlank()) {
                         onComplete(
                             Result.failure(
-                                Exception("Respons server penghapusan akun kosong.")
+                                AccountDeletionException(
+                                    AccountDeletionFailureStage.AMBIGUOUS,
+                                    "Respons server penghapusan akun kosong."
+                                )
                             )
                         )
                         return@execute
@@ -190,10 +233,14 @@ class FirebaseAuthRepository(
 
                     val json = try {
                         JSONObject(body)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
                         onComplete(
                             Result.failure(
-                                Exception("Format respons server penghapusan akun tidak valid.")
+                                AccountDeletionException(
+                                    AccountDeletionFailureStage.AMBIGUOUS,
+                                    "Format respons server penghapusan akun tidak valid.",
+                                    e
+                                )
                             )
                         )
                         return@execute
@@ -201,10 +248,16 @@ class FirebaseAuthRepository(
 
                     if (json.has("error") && !json.isNull("error")) {
                         val errorObj = json.optJSONObject("error")
+                        val status = errorObj?.optString("status").orEmpty()
                         val message = errorObj?.optString("message")
                             ?.takeIf { it.isNotBlank() }
                             ?: "Penghapusan akun gagal di server."
-                        onComplete(Result.failure(Exception(message)))
+                        val stage = if (status == "UNAUTHENTICATED" || status == "FAILED_PRECONDITION") {
+                            AccountDeletionFailureStage.PRE_LOCK_FAILURE
+                        } else {
+                            AccountDeletionFailureStage.AMBIGUOUS
+                        }
+                        onComplete(Result.failure(AccountDeletionException(stage, message)))
                         return@execute
                     }
 
@@ -214,7 +267,10 @@ class FirebaseAuthRepository(
                     if (payload == null) {
                         onComplete(
                             Result.failure(
-                                Exception("Respons callable tidak memiliki objek result/data.")
+                                AccountDeletionException(
+                                    AccountDeletionFailureStage.AMBIGUOUS,
+                                    "Respons callable tidak memiliki objek result/data."
+                                )
                             )
                         )
                         return@execute
@@ -226,7 +282,10 @@ class FirebaseAuthRepository(
                     if (!success) {
                         onComplete(
                             Result.failure(
-                                Exception("Server tidak mengonfirmasi keberhasilan penghapusan akun.")
+                                AccountDeletionException(
+                                    AccountDeletionFailureStage.AMBIGUOUS,
+                                    "Server tidak mengonfirmasi keberhasilan penghapusan akun."
+                                )
                             )
                         )
                         return@execute
@@ -235,7 +294,10 @@ class FirebaseAuthRepository(
                     if (returnedUid != expectedUid) {
                         onComplete(
                             Result.failure(
-                                Exception("UID respons server tidak sesuai dengan akun aktif.")
+                                AccountDeletionException(
+                                    AccountDeletionFailureStage.AMBIGUOUS,
+                                    "UID respons server tidak sesuai dengan akun aktif."
+                                )
                             )
                         )
                         return@execute
@@ -243,21 +305,30 @@ class FirebaseAuthRepository(
 
                     onComplete(Result.success(Unit))
                 } else {
-                    val parsedMessage = try {
-                        JSONObject(body).optJSONObject("error")?.optString("message")
+                    val errorObj = try {
+                        JSONObject(body).optJSONObject("error")
                     } catch (_: Exception) {
                         null
                     }
+                    val status = errorObj?.optString("status").orEmpty()
+                    val parsedMessage = errorObj?.optString("message")
                     val message = parsedMessage?.takeIf { it.isNotBlank() }
                         ?: "Gagal menghapus akun (HTTP $code). Pastikan Cloud Function deleteAccount sudah di-deploy."
-                    onComplete(Result.failure(Exception(message)))
+                    val stage = if (status == "UNAUTHENTICATED" || status == "FAILED_PRECONDITION") {
+                        AccountDeletionFailureStage.PRE_LOCK_FAILURE
+                    } else {
+                        AccountDeletionFailureStage.AMBIGUOUS
+                    }
+                    onComplete(Result.failure(AccountDeletionException(stage, message)))
                 }
             } catch (e: Exception) {
                 onComplete(
                     Result.failure(
-                        Exception(
+                        AccountDeletionException(
+                            AccountDeletionFailureStage.AMBIGUOUS,
                             e.localizedMessage
-                                ?: "Gagal menghubungi server penghapusan akun."
+                                ?: "Gagal menghubungi server penghapusan akun.",
+                            e
                         )
                     )
                 )

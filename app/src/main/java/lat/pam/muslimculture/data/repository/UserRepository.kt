@@ -95,7 +95,10 @@ class UserRepository(context: Context) {
             signOutOnSuccess = false
         ) { result ->
             if (result.isFailure) {
-                SyncScheduler.clearDeletionInProgress(uid)
+                if (shouldRestoreSyncOnDeletionFailure(result.exceptionOrNull())) {
+                    SyncScheduler.restoreSyncAfterAbortedDeletion(appContext, uid)
+                }
+                // On AMBIGUOUS / unknown failures, keep deletion guard active for safety.
                 onResult(result)
                 return@reauthenticateAndDeleteAccount
             }
@@ -139,6 +142,13 @@ class UserRepository(context: Context) {
         }
     }
 
+    fun isDeletionInProgress(uid: String): Boolean =
+        SyncScheduler.isDeletionInProgress(appContext, uid)
+
     val currentUser: FirebaseUser?
         get() = authRepository.currentUser
 }
+
+internal fun shouldRestoreSyncOnDeletionFailure(failure: Throwable?): Boolean =
+    failure is AccountDeletionException &&
+        failure.stage == AccountDeletionFailureStage.PRE_LOCK_FAILURE

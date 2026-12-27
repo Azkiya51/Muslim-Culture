@@ -45,7 +45,7 @@ class FirestoreSyncWorker(
             if (
                 expectedUid.isBlank() ||
                 expectedUid.startsWith("local-") ||
-                SyncScheduler.isDeletionInProgress(expectedUid)
+                SyncScheduler.isDeletionInProgress(applicationContext, expectedUid)
             ) {
                 return@executeSyncWithRetry false
             }
@@ -72,7 +72,10 @@ class FirestoreSyncWorker(
                 .currentUser
                 ?.uid
 
-            if (currentUid != expectedUid || SyncScheduler.isDeletionInProgress(expectedUid)) {
+            if (
+                currentUid != expectedUid ||
+                SyncScheduler.isDeletionInProgress(applicationContext, expectedUid)
+            ) {
                 return@executeSyncWithRetry false
             }
 
