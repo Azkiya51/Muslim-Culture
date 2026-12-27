@@ -232,7 +232,13 @@ class WorshipCoordinatorTest {
                 locationKey = locationKey,
 
                 calculatedAtMillis =
-                    timestamp(date, LocalTime.MIDNIGHT)
+                    timestamp(date, LocalTime.MIDNIGHT),
+
+                sunriseMillis = if (type == PrayerType.SUBUH) {
+                    timestamp(date, LocalTime.of(5, 45))
+                } else {
+                    null
+                }
             )
         }
 

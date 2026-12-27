@@ -108,7 +108,12 @@ class CheckInUseCaseTest {
                 scheduledAtMillis = time,
                 zoneId = zone.id,
                 locationKey = locationKey,
-                calculatedAtMillis = timestamp(date, 0, 0)
+                calculatedAtMillis = timestamp(date, 0, 0),
+                sunriseMillis = if (type == PrayerType.SUBUH) {
+                    timestamp(date, 5, 45)
+                } else {
+                    null
+                }
             )
         }
 

@@ -178,7 +178,16 @@ class JamaCheckInUseCaseTest {
                         .toEpochMilli(),
                     zoneId = zone.id,
                     locationKey = locationKey,
-                    calculatedAtMillis = at(0, 0)
+                    calculatedAtMillis = at(0, 0),
+
+                    sunriseMillis = if (type == PrayerType.SUBUH) {
+                        date.atTime(6, 0)
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                    } else {
+                        null
+                    }
                 )
             )
         }
