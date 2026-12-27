@@ -20,6 +20,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -101,10 +104,17 @@ fun HomeScreen(
         mutableLongStateOf(System.currentTimeMillis())
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             nowMillis = System.currentTimeMillis()
-            delay(1000L)
+            resumeVersion++
+            while (true) {
+                nowMillis = System.currentTimeMillis()
+                delay(1000L)
+            }
         }
     }
 
@@ -139,11 +149,11 @@ fun HomeScreen(
         )
     }
 
-    var storageReady by remember(profileId, timeline) {
+    var storageReady by remember(profileId, timeline, resumeVersion) {
         mutableStateOf(false)
     }
 
-    var storageError by remember(profileId, timeline) {
+    var storageError by remember(profileId, timeline, resumeVersion) {
         mutableStateOf(false)
     }
 
@@ -151,7 +161,7 @@ fun HomeScreen(
         mutableIntStateOf(0)
     }
 
-    LaunchedEffect(profileId, timeline, retryStorage) {
+    LaunchedEffect(profileId, timeline, resumeVersion, retryStorage) {
         val id = profileId ?: return@LaunchedEffect
         val calculated = timeline ?: return@LaunchedEffect
 
@@ -192,7 +202,7 @@ fun HomeScreen(
     }
     var recoveryError by remember(profileId, timeline) { mutableStateOf(false) }
     var retryRecovery by remember(profileId, timeline) { mutableIntStateOf(0) }
-    LaunchedEffect(profileId, timeline, storageReady, retryRecovery, activeOccurrence?.date, activeOccurrence?.schedule?.type) {
+    LaunchedEffect(profileId, timeline, resumeVersion, storageReady, retryRecovery, activeOccurrence?.date, activeOccurrence?.schedule?.type) {
         val id = profileId ?: return@LaunchedEffect
         if (!storageReady || timeline == null) return@LaunchedEffect
         try {
