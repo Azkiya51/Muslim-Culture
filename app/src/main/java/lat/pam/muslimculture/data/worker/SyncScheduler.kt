@@ -35,7 +35,7 @@ object SyncScheduler {
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork(
                 ONE_TIME_SYNC_WORK,
-                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                ExistingWorkPolicy.REPLACE,
                 request
             )
     }

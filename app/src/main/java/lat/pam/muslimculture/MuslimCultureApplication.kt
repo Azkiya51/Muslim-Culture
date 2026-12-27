@@ -7,8 +7,10 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
@@ -28,6 +30,7 @@ class MuslimCultureApplication : Application() {
         observePendingChanges()
     }
 
+    @OptIn(FlowPreview::class)
     private fun observePendingChanges() {
         val database = MuslimCultureDatabase.getInstance(this)
 
@@ -39,8 +42,12 @@ class MuslimCultureApplication : Application() {
                 pendingCheckIns to pendingStreaks
             }
                 .distinctUntilChanged()
+                .debounce(750)
                 .collect { (pendingCheckIns, pendingStreaks) ->
-                    if (pendingCheckIns.isNotEmpty() || pendingStreaks.isNotEmpty()) {
+                    if (
+                        pendingCheckIns.isNotEmpty() ||
+                        pendingStreaks.isNotEmpty()
+                    ) {
                         SyncScheduler.enqueueOneTimeSync(this@MuslimCultureApplication)
                     }
                 }

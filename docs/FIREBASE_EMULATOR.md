@@ -10,7 +10,7 @@ Pastikan perangkat pengembangan memiliki:
 - npm
 - Firebase CLI
 - Android SDK
-- Android Emulator
+- Perangkat Android fisik atau Android Emulator
 
 Periksa instalasi:
 
@@ -32,28 +32,42 @@ Port yang digunakan:
 | Firebase Authentication | 9099 |
 | Cloud Firestore         | 8080 |
 
-Biarkan emulator tetap berjalan selama pengujian aplikasi.
+Biarkan Firebase Emulator tetap berjalan selama pengujian aplikasi.
 
-## 3. Menghubungkan Android Emulator
+## 3. Menghubungkan Perangkat Android
 
-Aplikasi debug menggunakan alamat host khusus Android Emulator:
+Aplikasi debug menggunakan alamat `127.0.0.1` untuk mengakses Firebase Emulator.
 
-    10.0.2.2
+Agar alamat tersebut dapat diakses dari perangkat Android fisik melalui USB, jalankan ADB reverse:
 
-Alamat tersebut merupakan alias untuk mengakses localhost komputer pengembangan.
+    & "D:\AndroidSDK\platform-tools\adb.exe" reverse tcp:9099 tcp:9099
+    & "D:\AndroidSDK\platform-tools\adb.exe" reverse tcp:8080 tcp:8080
 
-Konfigurasi aplikasi pada `MuslimCultureApplication.kt`:
+Perintah tersebut meneruskan koneksi port pada perangkat Android ke port yang sama pada komputer pengembangan.
 
-- Authentication: `10.0.2.2:9099`
-- Firestore: `10.0.2.2:8080`
+Periksa konfigurasi yang aktif:
 
-Jangan mengganti alamat tersebut menjadi `127.0.0.1`, karena alamat itu menunjuk ke Android Emulator sendiri, bukan komputer pengembangan.
+    & "D:\AndroidSDK\platform-tools\adb.exe" reverse --list
+
+Pastikan kedua port berikut tercantum:
+
+- `tcp:9099`
+- `tcp:8080`
+
+Konfigurasi alamat emulator pada `MuslimCultureApplication.kt`:
+
+- Authentication: `127.0.0.1:9099`
+- Firestore: `127.0.0.1:8080`
+
+Instrumentation test `FirestoreSyncRepositoryTest` juga menggunakan alamat `127.0.0.1`.
+
+Jika perangkat Android terputus atau ADB reverse tidak lagi aktif, jalankan kembali kedua perintah ADB reverse sebelum pengujian.
 
 ## 4. Instrumentation Test Sinkronisasi
 
-Pastikan Firebase Emulator berjalan dan Android Emulator sudah aktif.
+Pastikan Firebase Emulator berjalan, perangkat Android terhubung, dan ADB reverse sudah aktif.
 
-Untuk menjalankan pengujian sinkronisasi:
+Untuk menjalankan pengujian repository sinkronisasi:
 
     cd D:\Muslim-Culture
 
