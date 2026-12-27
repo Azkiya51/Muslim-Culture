@@ -35,6 +35,11 @@ import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
 import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
 import lat.pam.muslimculture.ui.components.SenjaPanel
+import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
+import lat.pam.muslimculture.domain.worship.WorshipCoordinator
+import lat.pam.muslimculture.domain.prayer.PrayerOccurrence
+import lat.pam.muslimculture.domain.checkin.CheckInResult
+import lat.pam.muslimculture.ui.checkin.PrayerCheckInDialog
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import java.io.IOException
 import java.time.Instant
@@ -170,6 +175,49 @@ fun HomeScreen(
     val status = timeline?.statusAt(nowMillis)
     val nextPrayer = status?.next?.schedule
     val activePrayer = status?.active?.schedule
+    val activeOccurrence = status?.active
+    val activeWorship = rememberHomeWorshipState(profileId, activeOccurrence?.date ?: today)
+    val coordinator = remember(context) {
+        WorshipCoordinator(
+            MuslimCultureDatabase.getInstance(context),
+            PreferencesRepository(context)
+        )
+    }
+    var selected by remember(profileId, timeline) {
+        mutableStateOf<PrayerOccurrence?>(null)
+    }
+    var refreshWarning by remember(profileId) { mutableStateOf(false) }
+    val canCheckIn = profileId != null && storageReady && !storageError &&
+        !activeWorship.isLoading && !activeWorship.hasError &&
+        activeOccurrence != null && activeOccurrence.schedule.type !in activeWorship.completedPrayers
+
+    val target = selected
+    if (target != null && profileId != null) {
+        key(profileId, target) {
+            PrayerCheckInDialog(
+                prayerType = target.schedule.type,
+                prayerDate = target.date,
+                onDismissRequest = { selected = null },
+                onConfirm = { congregation ->
+                    val current = timeline?.statusAt(System.currentTimeMillis())?.active
+                    if (current != target) {
+                        CheckInResult.TOO_LATE
+                    } else {
+                        val action = coordinator.checkIn(
+                            profileId = profileId,
+                            prayerDate = target.date,
+                            prayerType = target.schedule.type,
+                            locationKey = target.locationKey,
+                            isCongregation = congregation
+                        )
+                        refreshWarning = action.streakRefresh?.hasFailure == true
+                        action.result
+                    }
+                },
+                onSuccess = { selected = null }
+            )
+        }
+    }
 
     val remaining = nextPrayer?.let {
         ((it.timeMillis - nowMillis) / 1000)
@@ -194,6 +242,7 @@ fun HomeScreen(
         today.plusDays(1)
     } else today
 
+    val visibleWorship = rememberHomeWorshipState(profileId, visibleDate)
     val dateFormatter = DateTimeFormatter.ofPattern(
         "EEEE, d MMMM yyyy",
         Locale.forLanguageTag("id-ID")
@@ -357,6 +406,29 @@ fun HomeScreen(
             }
         }
 
+        item {
+            SenjaPanel {
+                Text("Check-in shalat", style = MaterialTheme.typography.titleMedium)
+                if (activeOccurrence != null) {
+                    Text("${activeOccurrence.schedule.type.displayName} - ${activeOccurrence.date}")
+                    when {
+                        activeWorship.isLoading -> Text("Memuat data ibadah...")
+                        activeWorship.hasError -> Text("Gagal membaca data ibadah.", color = cs.error)
+                        activeOccurrence.schedule.type in activeWorship.completedPrayers -> Text("Sudah tercatat")
+                        else -> Button(
+                            onClick = { selected = activeOccurrence },
+                            enabled = canCheckIn,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Check-in ${activeOccurrence.schedule.type.displayName}") }
+                    }
+                } else {
+                    Text("Tidak ada waktu shalat aktif.")
+                }
+                if (refreshWarning) {
+                    Text("Check-in tersimpan, tetapi pembaruan streak gagal.", color = cs.error)
+                }
+            }
+        }
         item {
             Row(
                 Modifier.fillMaxWidth(),
@@ -527,7 +599,10 @@ fun HomeScreen(
                         )
                     }
 
-                    if (
+                    if (!visibleWorship.isLoading && !visibleWorship.hasError &&
+                        prayer.type in visibleWorship.completedPrayers) {
+                        Text("Tercatat", color = cs.primary)
+                    } else if (
                         prayer.timeMillis ==
                         nextPrayer?.timeMillis
                     ) {
