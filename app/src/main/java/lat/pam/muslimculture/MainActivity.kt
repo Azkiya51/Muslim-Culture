@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
                 account = uiState,
                 onAuthenticate = userViewModel::authenticate,
                 onLogout = userViewModel::logout,
+                onDeleteAccount = userViewModel::deleteAccount,
                 alarmProfileId = readyAlarmProfile
             )
         }

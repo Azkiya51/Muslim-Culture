@@ -1,13 +1,24 @@
 package lat.pam.muslimculture.data.repository
 
+import android.os.Handler
+import android.os.Looper
+import com.google.android.gms.tasks.Task
 import com.google.firebase.auth.AuthResult
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
-import com.google.android.gms.tasks.Task
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class FirebaseAuthRepository(
     private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance()
 ) {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor = Executors.newSingleThreadExecutor()
 
     val currentUser: FirebaseUser?
         get() = firebaseAuth.currentUser
@@ -55,6 +66,200 @@ class FirebaseAuthRepository(
 
     fun signOut() {
         firebaseAuth.signOut()
+    }
+
+    /**
+     * Re-authenticates the current user with their password and then invokes the
+     * server-side `deleteAccount` callable Cloud Function.
+     *
+     * Does NOT call `user.delete()` on the client. Local Room/DataStore data is preserved.
+     * On backend confirmation, signs out so the app returns to persistent local identity.
+     */
+    fun reauthenticateAndDeleteAccount(
+        password: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        val user = firebaseAuth.currentUser
+        val email = user?.email
+
+        if (user == null || email.isNullOrBlank()) {
+            onResult(Result.failure(Exception("Tidak ada akun aktif yang dapat dihapus.")))
+            return
+        }
+
+        if (password.isBlank()) {
+            onResult(Result.failure(Exception("Password wajib diisi untuk verifikasi.")))
+            return
+        }
+
+        val credential = EmailAuthProvider.getCredential(email, password)
+        user.reauthenticate(credential).addOnCompleteListener { reauthTask ->
+            if (!reauthTask.isSuccessful) {
+                onResult(
+                    Result.failure(
+                        reauthTask.exception
+                            ?: Exception("Verifikasi password gagal.")
+                    )
+                )
+                return@addOnCompleteListener
+            }
+
+            user.getIdToken(true).addOnCompleteListener { tokenTask ->
+                if (!tokenTask.isSuccessful) {
+                    onResult(
+                        Result.failure(
+                            tokenTask.exception
+                                ?: Exception("Gagal memperoleh token autentikasi.")
+                        )
+                    )
+                    return@addOnCompleteListener
+                }
+
+                val idToken = tokenTask.result?.token
+                if (idToken.isNullOrBlank()) {
+                    onResult(Result.failure(Exception("Token autentikasi tidak valid.")))
+                    return@addOnCompleteListener
+                }
+
+                val projectId = firebaseAuth.app.options.projectId ?: "muslim-culture"
+                val endpoint =
+                    "https://us-central1-$projectId.cloudfunctions.net/deleteAccount"
+
+                callDeleteAccountFunction(
+                    endpoint = endpoint,
+                    idToken = idToken,
+                    expectedUid = user.uid
+                ) { result ->
+                    if (result.isSuccess) {
+                        firebaseAuth.signOut()
+                    }
+                    mainHandler.post {
+                        onResult(result)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun callDeleteAccountFunction(
+        endpoint: String,
+        idToken: String,
+        expectedUid: String,
+        onComplete: (Result<Unit>) -> Unit
+    ) {
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val url = URL(endpoint)
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                }
+
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write("""{"data":{}}""")
+                    writer.flush()
+                }
+
+                val code = connection.responseCode
+                val stream = if (code in 200..299) {
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+
+                if (code in 200..299) {
+                    if (body.isBlank()) {
+                        onComplete(
+                            Result.failure(
+                                Exception("Respons server penghapusan akun kosong.")
+                            )
+                        )
+                        return@execute
+                    }
+
+                    val json = try {
+                        JSONObject(body)
+                    } catch (_: Exception) {
+                        onComplete(
+                            Result.failure(
+                                Exception("Format respons server penghapusan akun tidak valid.")
+                            )
+                        )
+                        return@execute
+                    }
+
+                    if (json.has("error") && !json.isNull("error")) {
+                        val errorObj = json.optJSONObject("error")
+                        val message = errorObj?.optString("message")
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Penghapusan akun gagal di server."
+                        onComplete(Result.failure(Exception(message)))
+                        return@execute
+                    }
+
+                    val payload = json.optJSONObject("result")
+                        ?: json.optJSONObject("data")
+
+                    if (payload == null) {
+                        onComplete(
+                            Result.failure(
+                                Exception("Respons callable tidak memiliki objek result/data.")
+                            )
+                        )
+                        return@execute
+                    }
+
+                    val success = payload.optBoolean("success", false)
+                    val returnedUid = payload.optString("uid", "")
+
+                    if (!success) {
+                        onComplete(
+                            Result.failure(
+                                Exception("Server tidak mengonfirmasi keberhasilan penghapusan akun.")
+                            )
+                        )
+                        return@execute
+                    }
+
+                    if (returnedUid != expectedUid) {
+                        onComplete(
+                            Result.failure(
+                                Exception("UID respons server tidak sesuai dengan akun aktif.")
+                            )
+                        )
+                        return@execute
+                    }
+
+                    onComplete(Result.success(Unit))
+                } else {
+                    val parsedMessage = try {
+                        JSONObject(body).optJSONObject("error")?.optString("message")
+                    } catch (_: Exception) {
+                        null
+                    }
+                    val message = parsedMessage?.takeIf { it.isNotBlank() }
+                        ?: "Gagal menghapus akun (HTTP $code). Pastikan Cloud Function deleteAccount sudah di-deploy."
+                    onComplete(Result.failure(Exception(message)))
+                }
+            } catch (e: Exception) {
+                onComplete(
+                    Result.failure(
+                        Exception(
+                            e.localizedMessage
+                                ?: "Gagal menghubungi server penghapusan akun."
+                        )
+                    )
+                )
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     private fun handleAuthResult(

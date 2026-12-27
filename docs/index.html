@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kebijakan Privasi — Muslim Culture</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fffaf5;
+      --card: #ffffff;
+      --text: #1f1b18;
+      --muted: #5f554e;
+      --accent: #b85d19;
+      --border: #e6dbd1;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171310;
+        --card: #221c18;
+        --text: #f5ede6;
+        --muted: #c2b6ac;
+        --accent: #f0a462;
+        --border: #3a3029;
+      }
+    }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    h1, h2 { color: var(--accent); margin-top: 1.4em; }
+    h1 { margin-top: 0; }
+    .meta { color: var(--muted); font-size: 0.92rem; }
+    a { color: var(--accent); }
+    ul { padding-left: 1.25rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Kebijakan Privasi — Muslim Culture</h1>
+    <p class="meta">Terakhir diperbarui: 2026-12-27 &bull; Aplikasi: <code>lat.pam.muslimculture</code></p>
+
+    <p>Muslim Culture adalah aplikasi pengingat shalat dan pelacak <em>streak</em> ibadah berbasis <strong>offline-first</strong>. Kebijakan ini menjelaskan data yang diakses, disimpan, dan cara menghapus akun Anda.</p>
+
+    <h2>1. Data yang Diakses dan Disimpan</h2>
+    <ul>
+      <li><strong>Akun (opsional):</strong> email, Firebase UID, dan nama tampilan jika Anda mendaftar/login melalui Firebase Authentication.</li>
+      <li><strong>Data Ibadah:</strong> riwayat check-in shalat, tanggal lokal, zona waktu, streak (Api Oranye &amp; Api Biru), Mode Udzur, dan Mode Safar. Disimpan lokal di perangkat (Room &amp; DataStore) dan disinkronkan ke Cloud Firestore saat login dan online.</li>
+      <li><strong>Lokasi:</strong> koordinat GPS atau lokasi manual <strong>hanya diproses secara lokal</strong> untuk menghitung jadwal shalat dan tidak dikirim ke Circle.</li>
+      <li><strong>Preferensi &amp; Token Perangkat:</strong> pengaturan alarm disimpan lokal. Token FCM (jika digunakan) disimpan di <code>/users/{uid}/devices/{deviceId}</code>.</li>
+    </ul>
+
+    <h2>2. Keamanan dan Privasi Circle</h2>
+    <ul>
+      <li>Backup otomatis Android dinonaktifkan (<code>android:allowBackup="false"</code>).</li>
+      <li>Akses Cloud Firestore dibatasi per pemilik akun (<code>firestore.rules</code>).</li>
+      <li>Anggota Circle hanya dapat melihat ringkasan progres (<code>dailyOrangeStreak</code>, <code>onTimeBlueStreak</code>, <code>hasPrayedCurrentTime</code>, <code>updatedAt</code>), bukan lokasi GPS, email, atau riwayat Mode Udzur.</li>
+    </ul>
+
+    <h2>3. Retensi &amp; Penghapusan Akun</h2>
+    <p>Penghapusan akun <strong>dari dalam aplikasi sudah tersedia</strong> melalui <strong>Pengaturan &rarr; Hapus akun</strong> dengan verifikasi password (re-authentication) dan Cloud Function server-side. Data lokal di perangkat tetap tersimpan kecuali Anda menghapus data aplikasi.</p>
+    <p><strong>Jalur penghapusan akun dari luar aplikasi belum tersedia</strong> dan merupakan syarat yang harus dipenuhi sebelum rilis Google Play. Informasi instruksi penghapusan akun tersedia di <a href="account-deletion.html">Halaman Penghapusan Akun</a>.</p>
+
+    <h2>4. Kontak</h2>
+    <p>Penanggung jawab privasi: Tim Muslim Culture (PIC D / @ArhamMahasin). Kontak privat resmi untuk permintaan penghapusan akun akan dipublikasikan sebelum rilis Google Play. Jangan mengirim data pribadi melalui GitHub Issues publik.</p>
+  </main>
+</body>
+</html>

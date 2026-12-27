@@ -56,6 +56,13 @@ class UserRepository(context: Context) {
         authRepository.signOut()
     }
 
+    fun deleteCurrentAccount(
+        password: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        authRepository.reauthenticateAndDeleteAccount(password, onResult)
+    }
+
     val currentUser: FirebaseUser?
         get() = authRepository.currentUser
 }

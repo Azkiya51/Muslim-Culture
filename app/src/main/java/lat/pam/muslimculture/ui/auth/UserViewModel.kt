@@ -203,6 +203,19 @@ class UserViewModel(
         userRepository.signOut()
     }
 
+    fun deleteAccount(
+        password: String,
+        onResult: (String?) -> Unit
+    ) {
+        userRepository.deleteCurrentAccount(password) { result ->
+            val error = result.exceptionOrNull()?.localizedMessage
+            _uiState.update {
+                it.copy(errorMessage = error)
+            }
+            onResult(error)
+        }
+    }
+
     fun clearError() {
         _uiState.update {
             it.copy(errorMessage = null)

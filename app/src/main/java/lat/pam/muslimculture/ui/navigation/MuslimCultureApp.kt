@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import lat.pam.muslimculture.R
@@ -51,6 +52,7 @@ fun MuslimCultureApp(
     account: UserUiState? = null,
     onAuthenticate: ((String, String, Boolean, (String?) -> Unit) -> Unit)? = null,
     onLogout: () -> Unit = {},
+    onDeleteAccount: ((String, (String?) -> Unit) -> Unit)? = null,
     alarmProfileId: String? = null
 ) {
     SenjaTheme {
@@ -176,15 +178,129 @@ fun MuslimCultureApp(
                                         }
                                     }
                                     Text("Tampilan mengikuti tema terang atau gelap perangkat.")
+                                    var showPrivacyDialog by remember { mutableStateOf(false) }
+                                    var showDeleteDialog by remember { mutableStateOf(false) }
+                                    var deletePassword by remember { mutableStateOf("") }
+                                    var deleteError by remember { mutableStateOf<String?>(null) }
+                                    var isDeleting by remember { mutableStateOf(false) }
+
                                     OutlinedButton(onClick = { overlay = AppRoute.ALARM.name },
                                         modifier = Modifier.fillMaxWidth()) { Text("Pengaturan alarm") }
+                                    OutlinedButton(onClick = { showPrivacyDialog = true },
+                                        modifier = Modifier.fillMaxWidth()) { Text("Kebijakan Privasi") }
                                     if (account?.currentUser != null) {
                                         Text(account.currentUser.email ?: "Pengguna")
                                         OutlinedButton(onClick = onLogout,
                                             modifier = Modifier.fillMaxWidth()) { Text("Keluar akun") }
+                                        if (onDeleteAccount != null) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    deletePassword = ""
+                                                    deleteError = null
+                                                    showDeleteDialog = true
+                                                },
+                                                modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.outlinedButtonColors(
+                                                    contentColor = MaterialTheme.colorScheme.error
+                                                )
+                                            ) { Text("Hapus akun") }
+                                        }
                                     } else {
                                         OutlinedButton(onClick = { authFromSettings = true; overlay = AppRoute.AUTH.name },
                                             modifier = Modifier.fillMaxWidth()) { Text("Akun / Masuk") }
+                                    }
+                                    if (showPrivacyDialog) {
+                                        AlertDialog(
+                                            onDismissRequest = { showPrivacyDialog = false },
+                                            title = { Text("Kebijakan Privasi") },
+                                            text = {
+                                                Text(
+                                                    "Muslim Culture menyimpan data ibadah secara lokal (offline-first) " +
+                                                        "dengan backup otomatis Android dinonaktifkan.\n\n" +
+                                                        "Koordinat GPS hanya dipakai lokal untuk menghitung jadwal shalat " +
+                                                        "dan tidak pernah dibagikan ke anggota Circle.\n\n" +
+                                                        "Jika Anda masuk dengan akun, data check-in dan streak disinkronkan " +
+                                                        "ke Cloud Firestore secara terisolasi per akun. Anda dapat meminta " +
+                                                        "penghapusan akun melalui menu Pengaturan → Hapus akun atau " +
+                                                        "melalui dokumen Kebijakan Privasi & Penghapusan Akun."
+                                                )
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = { showPrivacyDialog = false }) {
+                                                    Text("Tutup")
+                                                }
+                                            }
+                                        )
+                                    }
+                                    if (showDeleteDialog && onDeleteAccount != null) {
+                                        AlertDialog(
+                                            onDismissRequest = {
+                                                if (!isDeleting) showDeleteDialog = false
+                                            },
+                                            title = { Text("Hapus Akun Permanen") },
+                                            text = {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Text(
+                                                        "Masukkan kata sandi Anda untuk memverifikasi kepemilikan. " +
+                                                            "Tindakan ini akan menghapus akun Firebase dan data cloud Anda secara permanen. " +
+                                                            "Data ibadah lokal di perangkat tetap tersimpan."
+                                                    )
+                                                    OutlinedTextField(
+                                                        value = deletePassword,
+                                                        onValueChange = {
+                                                            deletePassword = it
+                                                            deleteError = null
+                                                        },
+                                                        label = { Text("Password") },
+                                                        singleLine = true,
+                                                        enabled = !isDeleting,
+                                                        visualTransformation = PasswordVisualTransformation(),
+                                                        modifier = Modifier.fillMaxWidth()
+                                                    )
+                                                    deleteError?.let { msg ->
+                                                        Text(
+                                                            text = msg,
+                                                            color = MaterialTheme.colorScheme.error,
+                                                            style = MaterialTheme.typography.bodySmall
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                            confirmButton = {
+                                                TextButton(
+                                                    enabled = !isDeleting,
+                                                    onClick = {
+                                                        if (deletePassword.isBlank()) {
+                                                            deleteError = "Password wajib diisi."
+                                                            return@TextButton
+                                                        }
+                                                        isDeleting = true
+                                                        onDeleteAccount(deletePassword) { error ->
+                                                            isDeleting = false
+                                                            if (error == null) {
+                                                                showDeleteDialog = false
+                                                                deletePassword = ""
+                                                            } else {
+                                                                deleteError = error
+                                                            }
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text(
+                                                        if (isDeleting) "Menghapus..." else "Hapus",
+                                                        color = MaterialTheme.colorScheme.error
+                                                    )
+                                                }
+                                            },
+                                            dismissButton = {
+                                                TextButton(
+                                                    enabled = !isDeleting,
+                                                    onClick = { showDeleteDialog = false }
+                                                ) {
+                                                    Text("Batal")
+                                                }
+                                            }
+                                        )
                                     }
                                     if (account != null) {
                                         if (!account.isIdentityReady) Text(account.errorMessage ?: "Memuat identitas profil...")
