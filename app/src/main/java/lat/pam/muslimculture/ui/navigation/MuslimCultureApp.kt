@@ -1,4 +1,8 @@
 package lat.pam.muslimculture.ui.navigation
+import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
+import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
+import lat.pam.muslimculture.data.repository.PrayerRepository
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import androidx.compose.runtime.key
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Box
@@ -176,8 +180,19 @@ fun MuslimCultureApp(
                                                 profileId = activeProfile,
                                                 preferencesRepository = alarmController.preferences,
                                                 currentZone = {
-                                                    LocationPreferences(context).savedLocation.first()
-                                                        ?.let { ZoneId.of(it.zoneId) }
+                                                    LocationPreferences(context).savedLocation.first()?.let { location ->
+                                                        val zone = ZoneId.of(location.zoneId)
+                                                        val date = java.time.LocalDate.now(zone)
+
+                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            val database = MuslimCultureDatabase.getInstance(context)
+                                                            val repository = PrayerRepository(database)
+                                                            val timeline = PrayerTimeCalculator.timeline(location, date)
+                                                            PrayerScheduleStore(repository).save(activeProfile, timeline)
+                                                        }
+
+                                                        zone
+                                                    }
                                                 }
                                             )
                                         }
