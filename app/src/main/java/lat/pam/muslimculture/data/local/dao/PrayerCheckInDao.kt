@@ -109,4 +109,12 @@ interface PrayerCheckInDao {
     suspend fun getAllByProfile(
         profileId: String
     ): List<PrayerCheckInEntity>
+
+    @Query("""
+        DELETE FROM prayer_check_ins
+        WHERE profileId = :profileId
+    """)
+    suspend fun deleteByProfile(
+        profileId: String
+    ): Int
 }

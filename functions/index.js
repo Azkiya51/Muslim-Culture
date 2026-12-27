@@ -12,8 +12,8 @@ if (!admin.apps.length) {
  * Authenticated callable Cloud Function to delete the caller's own account
  * and associated cloud data safely.
  *
- * The target UID is ALWAYS derived from `request.auth.uid`.
- * Any UID passed in `request.data` is intentionally ignored.
+ * The target UID and `auth_time` are ALWAYS derived from verified `request.auth`.
+ * Any UID or timestamp passed in `request.data` is intentionally ignored.
  */
 exports.deleteAccount = onCall({ region: "us-central1" }, async (request) => {
     if (!request.auth || !request.auth.uid) {
@@ -24,10 +24,12 @@ exports.deleteAccount = onCall({ region: "us-central1" }, async (request) => {
     }
 
     const uid = request.auth.uid;
+    const authTimeSeconds = request.auth.token ? request.auth.token.auth_time : undefined;
 
     try {
         return await deleteAccountDataAndAuth({
             uid,
+            authTimeSeconds,
             firestore: admin.firestore(),
             auth: admin.auth()
         });
@@ -42,6 +44,9 @@ exports.deleteAccount = onCall({ region: "us-central1" }, async (request) => {
         }
         if (code === "failed-precondition") {
             throw new HttpsError("failed-precondition", error.message);
+        }
+        if (code === "aborted") {
+            throw new HttpsError("aborted", error.message);
         }
 
         console.error("deleteAccount failed for uid", uid, error);

@@ -50,7 +50,7 @@
 <body>
   <main>
     <h1>Kebijakan Privasi — Muslim Culture</h1>
-    <p class="meta">Terakhir diperbarui: 2026-12-27 &bull; Aplikasi: <code>lat.pam.muslimculture</code></p>
+    <p class="meta">Tanggal berlaku: <strong>belum ditetapkan (sebelum rilis Google Play)</strong> &bull; Aplikasi: <code>lat.pam.muslimculture</code></p>
 
     <p>Muslim Culture adalah aplikasi pengingat shalat dan pelacak <em>streak</em> ibadah berbasis <strong>offline-first</strong>. Kebijakan ini menjelaskan data yang diakses, disimpan, dan cara menghapus akun Anda.</p>
 
@@ -70,11 +70,12 @@
     </ul>
 
     <h2>3. Retensi &amp; Penghapusan Akun</h2>
-    <p>Penghapusan akun <strong>dari dalam aplikasi sudah tersedia</strong> melalui <strong>Pengaturan &rarr; Hapus akun</strong> dengan verifikasi password (re-authentication) dan Cloud Function server-side. Data lokal di perangkat tetap tersimpan kecuali Anda menghapus data aplikasi.</p>
-    <p><strong>Jalur penghapusan akun dari luar aplikasi belum tersedia</strong> dan merupakan syarat yang harus dipenuhi sebelum rilis Google Play. Informasi instruksi penghapusan akun tersedia di <a href="account-deletion.html">Halaman Penghapusan Akun</a>.</p>
+    <p>Penghapusan akun <strong>dari dalam aplikasi sudah tersedia</strong> melalui <strong>Pengaturan &rarr; Hapus akun</strong> dengan verifikasi password (<code>auth_time</code> maksimal 5 menit) dan Cloud Function server-side yang menggunakan tombstone <code>/deletionLocks/{uid}</code> (<code>status: completed</code>) untuk mencegah sync/write lama membuat kembali data akun.</p>
+    <p>Setelah penghapusan server dikonfirmasi, check-in dan streak lokal (Room) milik <strong>UID yang dihapus</strong> ikut dihapus secara transaksional, sedangkan data guest (<code>local-...</code>), data UID lain, dan jadwal shalat (<code>PrayerScheduleEntity</code>) tetap dipertahankan.</p>
+    <p><strong>Jalur penghapusan akun dari luar aplikasi belum tersedia (BLOCKER sebelum rilis Google Play).</strong> Informasi prosedur lengkap tersedia di <a href="account-deletion.html">Halaman Penghapusan Akun</a>.</p>
 
     <h2>4. Kontak</h2>
-    <p>Penanggung jawab privasi: Tim Muslim Culture (PIC D / @ArhamMahasin). Kontak privat resmi untuk permintaan penghapusan akun akan dipublikasikan sebelum rilis Google Play. Jangan mengirim data pribadi melalui GitHub Issues publik.</p>
+    <p>Penanggung jawab privasi: Tim Muslim Culture (PIC D / @ArhamMahasin). Kontak privat resmi untuk permintaan penghapusan akun <strong>belum tersedia</strong> dan wajib dipublikasikan sebelum rilis Google Play. Jangan mengirim data pribadi melalui GitHub Issues publik.</p>
   </main>
 </body>
 </html>

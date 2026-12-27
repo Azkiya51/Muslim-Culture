@@ -7,6 +7,7 @@ import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import lat.pam.muslimculture.BuildConfig
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -77,6 +78,7 @@ class FirebaseAuthRepository(
      */
     fun reauthenticateAndDeleteAccount(
         password: String,
+        signOutOnSuccess: Boolean = true,
         onResult: (Result<Unit>) -> Unit
     ) {
         val user = firebaseAuth.currentUser
@@ -122,15 +124,18 @@ class FirebaseAuthRepository(
                 }
 
                 val projectId = firebaseAuth.app.options.projectId ?: "muslim-culture"
-                val endpoint =
+                val endpoint = if (BuildConfig.USE_FUNCTIONS_EMULATOR) {
+                    "http://${BuildConfig.FUNCTIONS_EMULATOR_HOST}:${BuildConfig.FUNCTIONS_EMULATOR_PORT}/$projectId/us-central1/deleteAccount"
+                } else {
                     "https://us-central1-$projectId.cloudfunctions.net/deleteAccount"
+                }
 
                 callDeleteAccountFunction(
                     endpoint = endpoint,
                     idToken = idToken,
                     expectedUid = user.uid
                 ) { result ->
-                    if (result.isSuccess) {
+                    if (result.isSuccess && signOutOnSuccess) {
                         firebaseAuth.signOut()
                     }
                     mainHandler.post {

@@ -23,8 +23,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val functionsEmulatorHost = (project.findProperty("functionsEmulatorHost") as String?)
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: "10.0.2.2"
+
     buildTypes {
+        debug {
+            buildConfigField("boolean", "USE_FUNCTIONS_EMULATOR", "true")
+            buildConfigField("String", "FUNCTIONS_EMULATOR_HOST", "\"$functionsEmulatorHost\"")
+            buildConfigField("int", "FUNCTIONS_EMULATOR_PORT", "5001")
+        }
         release {
+            buildConfigField("boolean", "USE_FUNCTIONS_EMULATOR", "false")
+            buildConfigField("String", "FUNCTIONS_EMULATOR_HOST", "\"\"")
+            buildConfigField("int", "FUNCTIONS_EMULATOR_PORT", "0")
             optimization {
                 enable = false
             }
@@ -38,6 +51,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

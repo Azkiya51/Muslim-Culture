@@ -2,12 +2,16 @@
 
 const { describe, test } = require("node:test");
 const assert = require("node:assert/strict");
-const { deleteAccountDataAndAuth } = require("../deleteAccountCore");
+const {
+    validateRecentAuth,
+    deleteAccountDataAndAuth
+} = require("../deleteAccountCore");
 
 function createFakeEnvironment({
     users = {},
     circles = {},
     authUsers = new Set(),
+    deletionLocks = {},
     failRecursiveDelete = false,
     failMemberDelete = false,
     authDeleteError = null
@@ -77,6 +81,30 @@ function createFakeEnvironment({
                 };
             }
 
+            if (name === "deletionLocks") {
+                return {
+                    doc(docId) {
+                        return {
+                            path: `deletionLocks/${docId}`,
+                            id: docId,
+                            async get() {
+                                const data = deletionLocks[docId];
+                                return {
+                                    exists: Boolean(data),
+                                    data: () => data
+                                };
+                            },
+                            async set(value) {
+                                deletionLocks[docId] = value;
+                            },
+                            async delete() {
+                                delete deletionLocks[docId];
+                            }
+                        };
+                    }
+                };
+            }
+
             throw new Error(`Unexpected collection: ${name}`);
         },
         async recursiveDelete(docRef) {
@@ -111,11 +139,26 @@ function createFakeEnvironment({
         users,
         circles,
         authUsers,
+        deletionLocks,
         deletedPaths,
         deletedAuthUsers,
         callOrder
     };
 }
+
+describe("validateRecentAuth", () => {
+    test("accepts fresh auth_time and rejects missing/invalid/future/expired", () => {
+        const now = 1_766_600_000;
+        assert.doesNotThrow(() => validateRecentAuth(now - 60, now));
+        assert.doesNotThrow(() => validateRecentAuth(now, now));
+
+        assert.throws(() => validateRecentAuth(undefined, now), (err) => err.code === "unauthenticated");
+        assert.throws(() => validateRecentAuth("not-a-number", now), (err) => err.code === "unauthenticated");
+        assert.throws(() => validateRecentAuth(0, now), (err) => err.code === "unauthenticated");
+        assert.throws(() => validateRecentAuth(now + 10, now), (err) => err.code === "unauthenticated");
+        assert.throws(() => validateRecentAuth(now - 301, now), (err) => err.code === "unauthenticated");
+    });
+});
 
 describe("deleteAccountDataAndAuth", () => {
     test("rejects unauthenticated request (missing uid)", async () => {
@@ -126,6 +169,47 @@ describe("deleteAccountDataAndAuth", () => {
         );
     });
 
+    test("rejects expired auth_time without deleting data or auth", async () => {
+        const env = createFakeEnvironment({
+            users: { "member-1": { email: "m@example.com" } },
+            authUsers: new Set(["member-1"])
+        });
+        const now = Math.floor(Date.now() / 1000);
+
+        await assert.rejects(
+            () => deleteAccountDataAndAuth({
+                uid: "member-1",
+                authTimeSeconds: now - 600,
+                nowSeconds: now,
+                firestore: env.firestore,
+                auth: env.auth
+            }),
+            (err) => err.code === "unauthenticated"
+        );
+
+        assert.ok(env.users["member-1"]);
+        assert.ok(env.authUsers.has("member-1"));
+    });
+
+    test("rejects concurrent deletion when lock is already deleting", async () => {
+        const env = createFakeEnvironment({
+            users: { "member-1": { email: "m@example.com" } },
+            authUsers: new Set(["member-1"]),
+            deletionLocks: { "member-1": { uid: "member-1", status: "deleting", startedAt: Date.now() } }
+        });
+
+        await assert.rejects(
+            () => deleteAccountDataAndAuth({
+                uid: "member-1",
+                skipAuthTimeCheck: true,
+                firestore: env.firestore,
+                auth: env.auth
+            }),
+            (err) => err.code === "aborted"
+        );
+        assert.ok(env.authUsers.has("member-1"));
+    });
+
     test("rejects user who still owns a Circle without deleting data or auth", async () => {
         const env = createFakeEnvironment({
             users: { "owner-1": { email: "o@example.com" } },
@@ -134,13 +218,19 @@ describe("deleteAccountDataAndAuth", () => {
         });
 
         await assert.rejects(
-            () => deleteAccountDataAndAuth({ uid: "owner-1", firestore: env.firestore, auth: env.auth }),
+            () => deleteAccountDataAndAuth({
+                uid: "owner-1",
+                skipAuthTimeCheck: true,
+                firestore: env.firestore,
+                auth: env.auth
+            }),
             (err) => err.code === "failed-precondition"
         );
 
         assert.ok(env.users["owner-1"]);
         assert.ok(env.circles["c-1"]);
         assert.ok(env.authUsers.has("owner-1"));
+        assert.equal(env.deletionLocks["owner-1"], undefined);
         assert.equal(env.deletedPaths.length, 0);
         assert.equal(env.deletedAuthUsers.length, 0);
     });
@@ -161,8 +251,11 @@ describe("deleteAccountDataAndAuth", () => {
             authUsers: new Set(["member-1", "other-1"])
         });
 
+        const now = Math.floor(Date.now() / 1000);
         const result = await deleteAccountDataAndAuth({
             uid: "member-1",
+            authTimeSeconds: now - 30,
+            nowSeconds: now,
             firestore: env.firestore,
             auth: env.auth
         });
@@ -170,6 +263,7 @@ describe("deleteAccountDataAndAuth", () => {
         assert.equal(result.success, true);
         assert.equal(result.uid, "member-1");
         assert.equal(result.authDeleted, true);
+        assert.equal(env.deletionLocks["member-1"].status, "completed");
         assert.equal(env.users["member-1"], undefined);
         assert.ok(env.users["other-1"]);
         assert.ok(env.circles["c-1"]);
@@ -194,29 +288,18 @@ describe("deleteAccountDataAndAuth", () => {
         });
 
         await assert.rejects(
-            () => deleteAccountDataAndAuth({ uid: "member-1", firestore: env.firestore, auth: env.auth }),
+            () => deleteAccountDataAndAuth({
+                uid: "member-1",
+                skipAuthTimeCheck: true,
+                firestore: env.firestore,
+                auth: env.auth
+            }),
             /Simulated Firestore recursiveDelete failure/
         );
 
         assert.equal(env.authUsers.has("member-1"), true);
         assert.equal(env.deletedAuthUsers.length, 0);
-    });
-
-    test("is idempotent on retry when Auth user was already deleted", async () => {
-        const env = createFakeEnvironment({
-            users: {},
-            circles: {},
-            authUsers: new Set()
-        });
-
-        const result = await deleteAccountDataAndAuth({
-            uid: "already-gone",
-            firestore: env.firestore,
-            auth: env.auth
-        });
-
-        assert.equal(result.success, true);
-        assert.equal(result.authDeleted, true);
+        assert.equal(env.deletionLocks["member-1"].status, "failed");
     });
 
     test("does NOT delete Auth account when Circle member doc deletion fails", async () => {
@@ -234,7 +317,12 @@ describe("deleteAccountDataAndAuth", () => {
         });
 
         await assert.rejects(
-            () => deleteAccountDataAndAuth({ uid: "member-1", firestore: env.firestore, auth: env.auth }),
+            () => deleteAccountDataAndAuth({
+                uid: "member-1",
+                skipAuthTimeCheck: true,
+                firestore: env.firestore,
+                auth: env.auth
+            }),
             /Simulated member delete failure/
         );
 
@@ -261,27 +349,52 @@ describe("deleteAccountDataAndAuth", () => {
         });
 
         await assert.rejects(
-            () => deleteAccountDataAndAuth({ uid: "member-1", firestore: env.firestore, auth: env.auth }),
+            () => deleteAccountDataAndAuth({
+                uid: "member-1",
+                skipAuthTimeCheck: true,
+                firestore: env.firestore,
+                auth: env.auth
+            }),
             /Simulated Auth deletion outage/
         );
 
-        // Firestore was cleaned up, Auth still exists because delete failed
         assert.equal(env.users["member-1"], undefined);
         assert.equal(env.authUsers.has("member-1"), true);
+        assert.equal(env.deletionLocks["member-1"].status, "pending_auth");
 
-        // Retry with Auth healthy completes cleanly
         const retryEnv = createFakeEnvironment({
             users: env.users,
             circles: env.circles,
-            authUsers: env.authUsers
+            authUsers: env.authUsers,
+            deletionLocks: env.deletionLocks
         });
         const result = await deleteAccountDataAndAuth({
             uid: "member-1",
+            skipAuthTimeCheck: true,
             firestore: retryEnv.firestore,
             auth: retryEnv.auth
         });
         assert.equal(result.success, true);
         assert.equal(result.authDeleted, true);
+        assert.equal(retryEnv.deletionLocks["member-1"].status, "completed");
         assert.equal(env.authUsers.has("member-1"), false);
+    });
+
+    test("is idempotent on retry when Auth user was already deleted", async () => {
+        const env = createFakeEnvironment({
+            users: {},
+            circles: {},
+            authUsers: new Set()
+        });
+
+        const result = await deleteAccountDataAndAuth({
+            uid: "already-gone",
+            skipAuthTimeCheck: true,
+            firestore: env.firestore,
+            auth: env.auth
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.authDeleted, true);
     });
 });

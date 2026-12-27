@@ -57,4 +57,12 @@ interface StreakStateDao {
         profileId: String,
         uploadedUpdatedAtMillis: Long
     ): Int
+
+    @Query("""
+        DELETE FROM streak_states
+        WHERE profileId = :profileId
+    """)
+    suspend fun deleteByProfile(
+        profileId: String
+    ): Int
 }

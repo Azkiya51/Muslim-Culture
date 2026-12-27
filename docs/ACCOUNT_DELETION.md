@@ -8,29 +8,39 @@ Dokumen ini menjelaskan cara pengguna meminta penghapusan akun dan data terkait 
 2. Buka menu **Pengaturan**.
 3. Pilih tombol **Hapus akun**.
 4. Pada dialog konfirmasi, masukkan **kata sandi akun** Anda untuk memverifikasi kepemilikan (*re-authentication* wajib oleh Firebase Authentication).
-5. Setelah verifikasi berhasil, aplikasi memanggil **Cloud Function `deleteAccount`** menggunakan Firebase ID token pengguna (bukan `user.delete()` langsung dari client).
+5. Setelah verifikasi berhasil, aplikasi memanggil **Cloud Function `deleteAccount`** (`us-central1`) menggunakan Firebase ID token pengguna (bukan `user.delete()` langsung dari client).
 6. Server (`functions/deleteAccountCore.js`):
    - Memvalidasi bahwa pemanggil terautentikasi dan mengambil `uid` hanya dari `request.auth.uid`.
-   - Memeriksa apakah pengguna masih menjadi pemilik (`ownerUid`) sebuah Circle. Jika iya, proses **dibatalkan** dengan error `failed-precondition` agar Circle tidak menjadi *orphan*.
-   - Menghapus dokumen keanggotaan (`/circles/{circleId}/members/{uid}`) dan progres (`/circles/{circleId}/progress/{uid}`) pada Circle lain yang diikuti tanpa menghapus Circle tersebut maupun data anggota lain.
+   - Memvalidasi klaim **`auth_time`** dari token yang terverifikasi; autentikasi ulang harus masih berlaku **maksimal 5 menit (300 detik)**.
+   - Membuat kunci/tombstone atomik di **`/deletionLocks/{uid}`** (status `deleting`) sebelum pengecekan kepemilikan Circle dan sebelum penghapusan data.
+   - Memeriksa apakah pengguna masih menjadi pemilik (`ownerUid`) sebuah Circle. Jika iya, lock dilepas dan proses **dibatalkan** dengan error `failed-precondition` agar Circle tidak menjadi *orphan*.
+   - Menghapus dokumen keanggotaan (`/circles/{circleId}/members/{uid}`) dan progres (`/circles/{circleId}/progress/{uid}`) pada Circle non-owner tanpa menghapus Circle tersebut maupun data anggota lain.
    - Menghapus secara rekursif `/users/{uid}` beserta subkoleksinya (`prayerCheckIns`, `streak`, `devices`).
+   - Mengubah lock menjadi `pending_auth` sebelum menghapus akun Firebase Authentication.
    - Menghapus akun Firebase Authentication **hanya setelah** penghapusan Firestore berhasil.
-7. Setelah server mengonfirmasi keberhasilan, aplikasi memanggil `signOut()` untuk kembali ke identitas lokal persisten. **Data lokal Room dan DataStore tetap dipertahankan.**
+   - Mempertahankan tombstone `/deletionLocks/{uid}` dengan status **`completed`** untuk mencegah operasi write atau sync lama membuat kembali data akun.
+7. Setelah server mengonfirmasi keberhasilan, aplikasi menjalankan transaksi Room (`withTransaction`) untuk menghapus data lokal milik **UID yang dihapus saja** (`prayer_check_ins` dan `streak_states`), lalu memanggil `signOut()` agar aplikasi kembali ke identitas guest persisten.
 
 ## 2. Penghapusan Akun dari Luar Aplikasi
 
 > **Peringatan:** GitHub Issues bersifat publik. **Jangan meminta pengguna mengirimkan email, password, UID, atau data pribadi melalui GitHub Issues.**
 
-- **Status saat ini:** **BLOCKER sebelum rilis publik** — pemilik proyek perlu menyediakan **alamat email kontak resmi / formulir privat** dan mengaktifkan **GitHub Pages** untuk halaman `docs/account-deletion.html`.
+- **Status saat ini:** **BLOCKER sebelum rilis publik** — jalur permintaan penghapusan akun eksternal belum tersedia. Pemilik proyek perlu menyediakan alamat email kontak resmi privat atau formulir privat sebelum publikasi di Google Play.
 
-## 3. Data yang Dihapus & Retensi
+## 3. Cakupan Penghapusan Data & Retensi
 
-| Jenis Data | Status Saat Hapus Akun | Retensi |
-|---|---|---|
-| Akun Firebase Authentication (email, UID) | Dihapus permanen oleh Admin SDK setelah data Firestore terhapus | Tidak disimpan |
-| Profil `/users/{uid}` | Dihapus permanen (recursive delete) | Tidak disimpan |
-| Riwayat `/users/{uid}/prayerCheckIns/*` | Dihapus permanen (recursive delete) | Tidak disimpan |
-| Streak `/users/{uid}/streak/*` | Dihapus permanen (recursive delete) | Tidak disimpan |
-| Token perangkat `/users/{uid}/devices/*` | Dihapus permanen (recursive delete) | Tidak disimpan |
-| Keanggotaan & progres Circle non-owner | Dihapus permanen (Circle & anggota lain tetap utuh) | Tidak disimpan |
-| Data lokal perangkat (Room & DataStore) | **Tetap disimpan** (desain offline-first) | Hingga pengguna menghapus data aplikasi / uninstall |
+Penghapusan data server dan penghapusan data lokal memiliki cakupan berbeda:
+
+| Jenis Data | Cakupan | Status Saat Hapus Akun | Retensi |
+|---|---|---|---|
+| Akun Firebase Authentication (email, UID) | Server | Dihapus permanen oleh Admin SDK setelah data Firestore terhapus | Tidak disimpan |
+| Profil `/users/{uid}` | Server | Dihapus permanen (recursive delete) | Tidak disimpan |
+| Riwayat `/users/{uid}/prayerCheckIns/*` | Server | Dihapus permanen (recursive delete) | Tidak disimpan |
+| Streak `/users/{uid}/streak/*` | Server | Dihapus permanen (recursive delete) | Tidak disimpan |
+| Token perangkat `/users/{uid}/devices/*` | Server | Dihapus permanen (recursive delete) | Tidak disimpan |
+| Keanggotaan & progres Circle non-owner | Server | Dihapus permanen (Circle & anggota lain tetap utuh) | Tidak disimpan |
+| Tombstone `/deletionLocks/{uid}` (`status: completed`) | Server | **Dipertahankan** untuk memblokir sync/write lama | Permanen (tanpa akses client) |
+| Check-in (`prayer_check_ins`) & streak (`streak_states`) milik **UID yang dihapus** | Lokal (Room) | **Dihapus secara transaksional** setelah server mengonfirmasi sukses | Tidak disimpan |
+| Data guest (`local-...`) | Lokal (Room & DataStore) | **Tetap dipertahankan** | Hingga pengguna menghapus data aplikasi / uninstall |
+| Data milik UID Firebase lain | Lokal (Room) | **Tetap dipertahankan** | Hingga akun tersebut dihapus |
+| `PrayerScheduleEntity` (jadwal shalat lokal) | Lokal (Room) | **Tetap dipertahankan** | Hingga pengguna menghapus data aplikasi / uninstall |
