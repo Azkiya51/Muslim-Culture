@@ -1,4 +1,3 @@
-
 package lat.pam.muslimculture.data.worker
 
 import android.content.Context
@@ -35,7 +34,7 @@ object SyncScheduler {
         WorkManager.getInstance(context.applicationContext)
             .enqueueUniqueWork(
                 ONE_TIME_SYNC_WORK,
-                ExistingWorkPolicy.REPLACE,
+                ExistingWorkPolicy.KEEP,
                 request
             )
     }
