@@ -105,14 +105,45 @@ class CheckInUseCase(
             return CheckInResult.INVALID_SCHEDULE
         }
 
-        // Mengambil waktu check-in aktual.
+        // Menentukan batas akhir waktu check-in.
+        val endExclusiveMillis = if (
+            prayerType == PrayerType.SUBUH
+        ) {
+
+            // Subuh berakhir ketika matahari terbit,
+            // bukan ketika masuk waktu Dzuhur.
+            val sunrise = currentSchedule.sunriseMillis
+                ?: return CheckInResult.INVALID_SCHEDULE
+
+            val sunriseDate = Instant
+                .ofEpochMilli(sunrise)
+                .atZone(zone)
+                .toLocalDate()
+
+            if (
+                sunrise <= currentSchedule.scheduledAtMillis ||
+                sunrise >= nextSchedule.scheduledAtMillis ||
+                sunriseDate != prayerDate
+            ) {
+                return CheckInResult.INVALID_SCHEDULE
+            }
+
+            sunrise
+
+        } else {
+
+            // Shalat lainnya tetap menggunakan batas sebelumnya.
+            nextSchedule.scheduledAtMillis
+        }
+
+// Mengambil waktu check-in aktual.
         val currentTime = clock.millis()
 
-        // Melakukan validasi jendela waktu.
+// Melakukan validasi jendela waktu.
         val validation = PrayerCheckInValidator.validate(
             currentTimeMillis = currentTime,
             prayerStartMillis = currentSchedule.scheduledAtMillis,
-            nextPrayerStartMillis = nextSchedule.scheduledAtMillis
+            nextPrayerStartMillis = endExclusiveMillis
         )
 
         when (validation) {

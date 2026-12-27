@@ -13,5 +13,6 @@ data class PrayerScheduleEntity(
     val scheduledAtMillis: Long,
     val zoneId: String,
     val locationKey: String,
-    val calculatedAtMillis: Long
+    val calculatedAtMillis: Long,
+    val sunriseMillis: Long? = null
 )

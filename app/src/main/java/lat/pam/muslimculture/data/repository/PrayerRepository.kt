@@ -7,6 +7,7 @@ import lat.pam.muslimculture.data.local.entity.PrayerScheduleEntity
 import lat.pam.muslimculture.data.model.PrayerType
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.Instant
 
 class PrayerRepository(
     private val database: MuslimCultureDatabase
@@ -149,29 +150,74 @@ class PrayerRepository(
         require(first.profileId.isNotBlank())
         require(first.locationKey.isNotBlank())
 
-        require(
-            LocalDate.parse(first.prayerDate).toString() ==
-                first.prayerDate
-        )
+        val prayerDate = LocalDate.parse(first.prayerDate)
+        val zone = ZoneId.of(first.zoneId)
 
-        ZoneId.of(first.zoneId)
+        require(
+            prayerDate.toString() == first.prayerDate
+        )
 
         require(
             schedules.map { it.prayerType }.toSet() ==
-                prayerTypes
+                    prayerTypes
         )
 
         require(schedules.all {
             it.profileId == first.profileId &&
-                it.prayerDate == first.prayerDate &&
-                it.locationKey == first.locationKey &&
-                it.zoneId == first.zoneId &&
-                it.scheduledAtMillis > 0L
+                    it.prayerDate == first.prayerDate &&
+                    it.locationKey == first.locationKey &&
+                    it.zoneId == first.zoneId &&
+                    it.scheduledAtMillis > 0L
         })
 
+        // Waktu terbit hanya boleh dimiliki jadwal Subuh.
+        require(schedules.all {
+            it.prayerType == PrayerType.SUBUH.name ||
+                    it.sunriseMillis == null
+        }) {
+            "Sunrise hanya boleh disimpan pada jadwal Subuh"
+        }
+
+        val subuh = schedules.first {
+            it.prayerType == PrayerType.SUBUH.name
+        }
+
+        val dzuhur = schedules.first {
+            it.prayerType == PrayerType.DZUHUR.name
+        }
+
+        // Data lama masih dapat memiliki sunrise null.
+        subuh.sunriseMillis?.let { sunrise ->
+
+            require(
+                sunrise > subuh.scheduledAtMillis
+            ) {
+                "Waktu terbit harus setelah waktu Subuh"
+            }
+
+            require(
+                sunrise < dzuhur.scheduledAtMillis
+            ) {
+                "Waktu terbit harus sebelum waktu Dzuhur"
+            }
+
+            val sunriseDate = Instant
+                .ofEpochMilli(sunrise)
+                .atZone(zone)
+                .toLocalDate()
+
+            require(sunriseDate == prayerDate) {
+                "Tanggal sunrise tidak sesuai jadwal shalat"
+            }
+        }
+
         database.withTransaction {
-            if (!preserveExistingDay ||
-                scheduleDao.countByDate(first.profileId, first.prayerDate) == 0
+            if (
+                !preserveExistingDay ||
+                scheduleDao.countByDate(
+                    first.profileId,
+                    first.prayerDate
+                ) == 0
             ) {
                 scheduleDao.upsertAll(schedules)
             }
