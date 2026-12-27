@@ -32,14 +32,14 @@ import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
 import lat.pam.muslimculture.domain.udzur.UdzurHistory
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import lat.pam.muslimculture.domain.worship.WorshipCoordinator
-import lat.pam.muslimculture.domain.worship.WorshipRecoveryContext
+import java.time.ZoneId
 
 @Composable
 fun UdzurModeToggle(
     profileId: String,
     preferencesRepository: PreferencesRepository,
     modifier: Modifier = Modifier,
-    recoveryContext: (suspend () -> WorshipRecoveryContext?)? = null
+    currentZone: (suspend () -> ZoneId?)? = null
 ) {
     val context = LocalContext.current.applicationContext
     val coordinator = remember(context, preferencesRepository) {
@@ -105,8 +105,8 @@ fun UdzurModeToggle(
                     scope.launch {
                         try {
                             var contextFailed = false
-                            val recovery = try {
-                                recoveryContext?.invoke()
+                            val zone = try {
+                                currentZone?.invoke()
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (_: Exception) {
@@ -116,7 +116,7 @@ fun UdzurModeToggle(
                             val refresh = coordinator.setUdzurActive(
                                 profileId = profileId,
                                 active = requestedActive,
-                                recoveryContext = recovery
+                                currentZone = zone
                             )
                             if (refresh.hasFailure || contextFailed) {
                                 saveError = "Mode Udzur tersimpan, tetapi pembaruan streak gagal."

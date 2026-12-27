@@ -190,16 +190,13 @@ fun HomeScreen(
             modePreferences
         )
     }
-    val recovery = remember(context) {
-        HomeRecovery(MuslimCultureDatabase.getInstance(context))
-    }
     var recoveryError by remember(profileId, timeline) { mutableStateOf(false) }
     var retryRecovery by remember(profileId, timeline) { mutableIntStateOf(0) }
     LaunchedEffect(profileId, timeline, storageReady, retryRecovery, activeOccurrence?.date, activeOccurrence?.schedule?.type) {
         val id = profileId ?: return@LaunchedEffect
         if (!storageReady || timeline == null) return@LaunchedEffect
         try {
-            val result = coordinator.refreshStreaks(id, recovery.contextFor(id, today, zone))
+            val result = coordinator.refreshStreaks(id, currentZone = zone)
             recoveryError = result.hasFailure
         } catch (e: CancellationException) {
             throw e
@@ -255,13 +252,6 @@ fun HomeScreen(
                 coordinator.previewJama(profileId, occurrence.date, pair, occurrence.locationKey)
             },
             onExecute = { expected, first, second ->
-                val recoveryContext = try {
-                    recovery.contextFor(profileId, today, zone)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
                 val action = coordinator.checkInJama(
                     profileId = profileId,
                     prayerDate = occurrence.date,
@@ -270,10 +260,10 @@ fun HomeScreen(
                     expectedJamaType = expected,
                     isFirstPrayerCongregation = first,
                     isSecondPrayerCongregation = second,
-                    recoveryContext = recoveryContext
+                    currentZone = zone
                 )
                 if (action.result.status == JamaCheckInStatus.SUCCESS) {
-                    refreshWarning = recoveryContext == null || action.streakRefresh?.hasFailure == true
+                    refreshWarning = action.streakRefresh?.hasFailure == true
                 }
                 action.result
             }
@@ -297,7 +287,7 @@ fun HomeScreen(
                             prayerType = target.schedule.type,
                             locationKey = target.locationKey,
                             isCongregation = congregation,
-                            recoveryContext = recovery.contextFor(profileId, today, zone)
+                            currentZone = zone
                         )
                         refreshWarning = action.streakRefresh?.hasFailure == true
                         action.result
@@ -500,11 +490,7 @@ fun HomeScreen(
                 UdzurModeToggle(
                     profileId = profileId,
                     preferencesRepository = modePreferences,
-                    recoveryContext = {
-                        if (storageReady && timeline != null)
-                            recovery.contextFor(profileId, today, zone)
-                        else null
-                    }
+                    currentZone = { if (storageReady && timeline != null) zone else null }
                 )
             }
         }
