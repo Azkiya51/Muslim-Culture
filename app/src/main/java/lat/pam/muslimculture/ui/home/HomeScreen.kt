@@ -105,6 +105,8 @@ fun HomeScreen(
         .atZone(zone)
         .toLocalDate()
 
+    val worship = rememberHomeWorshipState(profileId, today)
+
     val timeline = remember(
         location?.latitude,
         location?.longitude,
@@ -362,15 +364,63 @@ fun HomeScreen(
             ) {
                 StreakStatus(
                     "Api Oranye",
+                    value = if (worship.isLoading || worship.hasError) "--"
+                        else "${worship.orangeStreak} hari",
                     Color(0xFFF97316),
                     Modifier.weight(1f)
                 )
 
                 StreakStatus(
                     "Api Biru",
+                    value = if (worship.isLoading || worship.hasError) "--"
+                        else "${worship.blueStreak} kali",
                     Color(0xFF60A5FA),
                     Modifier.weight(1f)
                 )
+            }
+        }
+
+        item {
+            SenjaPanel {
+                Text(
+                    "Progress ibadah hari ini",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                when {
+                    worship.isLoading -> {
+                        Text("Memuat data ibadah...")
+                    }
+
+                    worship.hasError -> {
+                        Text(
+                            "Gagal membaca data ibadah.",
+                            color = cs.error
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            "${worship.completedCount}/5 shalat",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+
+                        LinearProgressIndicator(
+                            progress = {
+                                worship.completedCount / 5f
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text(
+                            if (worship.completedCount == 5)
+                                "Seluruh shalat hari ini tercatat."
+                            else
+                                "${5 - worship.completedCount} shalat belum tercatat.",
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
@@ -493,7 +543,7 @@ fun HomeScreen(
 
         item {
             Text(
-                "Pencatatan ibadah dan streak belum diaktifkan.",
+                "Data ibadah tersimpan secara lokal.",
                 color = cs.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -504,6 +554,7 @@ fun HomeScreen(
 @Composable
 private fun StreakStatus(
     title: String,
+    value: String,
     tint: Color,
     modifier: Modifier = Modifier
 ) {
@@ -516,7 +567,7 @@ private fun StreakStatus(
         )
 
         Text(
-            "--",
+            value,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.headlineSmall
         )
