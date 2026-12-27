@@ -183,6 +183,23 @@ fun HomeScreen(
             PreferencesRepository(context)
         )
     }
+    val recovery = remember(context) {
+        HomeRecovery(MuslimCultureDatabase.getInstance(context))
+    }
+    var recoveryError by remember(profileId, timeline) { mutableStateOf(false) }
+    var retryRecovery by remember(profileId, timeline) { mutableIntStateOf(0) }
+    LaunchedEffect(profileId, timeline, storageReady, retryRecovery, activeOccurrence?.date, activeOccurrence?.schedule?.type) {
+        val id = profileId ?: return@LaunchedEffect
+        if (!storageReady || timeline == null) return@LaunchedEffect
+        try {
+            val result = coordinator.refreshStreaks(id, recovery.contextFor(id, today, zone))
+            recoveryError = result.hasFailure
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            recoveryError = true
+        }
+    }
     var selected by remember(profileId, timeline) {
         mutableStateOf<PrayerOccurrence?>(null)
     }
@@ -208,7 +225,8 @@ fun HomeScreen(
                             prayerDate = target.date,
                             prayerType = target.schedule.type,
                             locationKey = target.locationKey,
-                            isCongregation = congregation
+                            isCongregation = congregation,
+                            recoveryContext = recovery.contextFor(profileId, today, zone)
                         )
                         refreshWarning = action.streakRefresh?.hasFailure == true
                         action.result
@@ -423,6 +441,10 @@ fun HomeScreen(
                     }
                 } else {
                     Text("Tidak ada waktu shalat aktif.")
+                }
+                if (recoveryError) {
+                    Text("Pembaruan streak gagal.", color = cs.error)
+                    TextButton(onClick = { retryRecovery++ }) { Text("Coba lagi") }
                 }
                 if (refreshWarning) {
                     Text("Check-in tersimpan, tetapi pembaruan streak gagal.", color = cs.error)
