@@ -40,6 +40,7 @@ import lat.pam.muslimculture.domain.worship.WorshipCoordinator
 import lat.pam.muslimculture.domain.prayer.PrayerOccurrence
 import lat.pam.muslimculture.domain.checkin.CheckInResult
 import lat.pam.muslimculture.ui.checkin.PrayerCheckInDialog
+import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import java.io.IOException
 import java.time.Instant
@@ -177,10 +178,11 @@ fun HomeScreen(
     val activePrayer = status?.active?.schedule
     val activeOccurrence = status?.active
     val activeWorship = rememberHomeWorshipState(profileId, activeOccurrence?.date ?: today)
+    val modePreferences = remember(context) { PreferencesRepository(context) }
     val coordinator = remember(context) {
         WorshipCoordinator(
             MuslimCultureDatabase.getInstance(context),
-            PreferencesRepository(context)
+            modePreferences
         )
     }
     val recovery = remember(context) {
@@ -424,6 +426,19 @@ fun HomeScreen(
             }
         }
 
+        if (profileId != null) {
+            item {
+                UdzurModeToggle(
+                    profileId = profileId,
+                    preferencesRepository = modePreferences,
+                    recoveryContext = {
+                        if (storageReady && timeline != null)
+                            recovery.contextFor(profileId, today, zone)
+                        else null
+                    }
+                )
+            }
+        }
         item {
             SenjaPanel {
                 Text("Check-in shalat", style = MaterialTheme.typography.titleMedium)

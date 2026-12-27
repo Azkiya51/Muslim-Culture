@@ -31,6 +31,12 @@ import androidx.compose.ui.platform.LocalContext
 import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
 import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
 import lat.pam.muslimculture.ui.home.HomeScreen
+import lat.pam.muslimculture.ui.home.HomeRecovery
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.local.preferences.LocationPreferences
+import kotlinx.coroutines.flow.first
+import java.time.LocalDate
+import java.time.ZoneId
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserUiState
 
@@ -171,7 +177,15 @@ fun MuslimCultureApp(
                                         key(activeProfile) {
                                             UdzurModeToggle(
                                                 profileId = activeProfile,
-                                                preferencesRepository = alarmController.preferences
+                                                preferencesRepository = alarmController.preferences,
+                                                recoveryContext = {
+                                                    val saved = LocationPreferences(context).savedLocation.first()
+                                                    if (saved == null) null else {
+                                                        val zone = ZoneId.of(saved.zoneId)
+                                                        HomeRecovery(MuslimCultureDatabase.getInstance(context))
+                                                            .contextFor(activeProfile, LocalDate.now(zone), zone)
+                                                    }
+                                                }
                                             )
                                         }
                                     }
