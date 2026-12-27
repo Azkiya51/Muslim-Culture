@@ -372,13 +372,28 @@ class WorshipCoordinator(
 
                 resolvedContext?.let { context ->
 
-                    orangeStreakUseCase.recover(
-                        profileId = profileId,
-                        firstTrackedDate = context.firstTrackedDate,
-                        currentZone = context.currentZone,
-                        maxDaysPerRun = context.maxDaysPerRun,
-                        resolveLocationKey = context.resolveLocationKey
-                    )
+                    val windowResolver = context.resolveDayWindow
+
+                    if (windowResolver != null) {
+
+                        orangeStreakUseCase.recoverWithDayWindow(
+                            profileId = profileId,
+                            firstTrackedDate = context.firstTrackedDate,
+                            currentZone = context.currentZone,
+                            maxDaysPerRun = context.maxDaysPerRun,
+                            resolveDayWindow = windowResolver
+                        )
+
+                    } else {
+
+                        orangeStreakUseCase.recover(
+                            profileId = profileId,
+                            firstTrackedDate = context.firstTrackedDate,
+                            currentZone = context.currentZone,
+                            maxDaysPerRun = context.maxDaysPerRun,
+                            resolveLocationKey = context.resolveLocationKey
+                        )
+                    }
                 }
             }
         ) {

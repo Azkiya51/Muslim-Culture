@@ -1,6 +1,7 @@
 package lat.pam.muslimculture.domain.worship
 
 import lat.pam.muslimculture.domain.streak.BlueStreakResult
+import lat.pam.muslimculture.domain.streak.OrangeStreakDayWindow
 import lat.pam.muslimculture.domain.streak.OrangeStreakRecoveryResult
 import java.time.LocalDate
 import java.time.ZoneId
@@ -15,7 +16,10 @@ data class WorshipRecoveryContext(
     val resolveLocationKey:
     suspend (LocalDate) -> String?,
 
-    val maxDaysPerRun: Int = 31
+    val maxDaysPerRun: Int = 31,
+
+    val resolveDayWindow:
+        (suspend (LocalDate) -> OrangeStreakDayWindow?)? = null
 
 ) {
 
