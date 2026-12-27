@@ -23,6 +23,7 @@ import lat.pam.muslimculture.domain.udzur.UdzurOrangeStreakUseCase
 
 import java.time.Clock
 import java.time.LocalDate
+import java.time.ZoneId
 
 class WorshipCoordinator(
 
@@ -44,6 +45,12 @@ class WorshipCoordinator(
 
     private val prayerRepository =
         PrayerRepository(database)
+
+    private val recoveryContextProvider =
+        WorshipRecoveryContextProvider(
+            database = database,
+            clock = clock
+        )
 
     private val checkInUseCase =
         CheckInUseCase(
@@ -88,7 +95,9 @@ class WorshipCoordinator(
         isCongregation: Boolean,
 
         recoveryContext:
-        WorshipRecoveryContext? = null
+        WorshipRecoveryContext? = null,
+
+        currentZone: ZoneId? = null
 
     ): WorshipActionResult<CheckInResult> =
 
@@ -113,7 +122,8 @@ class WorshipCoordinator(
 
                     refreshStreaksUnlocked(
                         profileId = profileId,
-                        recoveryContext = recoveryContext
+                        recoveryContext = recoveryContext,
+                        currentZone = currentZone
                     )
 
                 } else {
@@ -180,7 +190,9 @@ class WorshipCoordinator(
         isSecondPrayerCongregation: Boolean = false,
 
         recoveryContext:
-        WorshipRecoveryContext? = null
+        WorshipRecoveryContext? = null,
+
+        currentZone: ZoneId? = null
 
     ): WorshipActionResult<JamaCheckInResult> =
 
@@ -214,7 +226,8 @@ class WorshipCoordinator(
 
                     refreshStreaksUnlocked(
                         profileId = profileId,
-                        recoveryContext = recoveryContext
+                        recoveryContext = recoveryContext,
+                        currentZone = currentZone
                     )
 
                 } else {
@@ -241,7 +254,9 @@ class WorshipCoordinator(
         active: Boolean,
 
         recoveryContext:
-        WorshipRecoveryContext? = null
+        WorshipRecoveryContext? = null,
+
+        currentZone: ZoneId? = null
 
     ): WorshipStreakRefreshResult =
 
@@ -264,7 +279,8 @@ class WorshipCoordinator(
 
                 profileId = profileId,
 
-                recoveryContext = recoveryContext
+                recoveryContext = recoveryContext,
+                currentZone = currentZone
             )
         }
 
@@ -299,7 +315,9 @@ class WorshipCoordinator(
         profileId: String,
 
         recoveryContext:
-        WorshipRecoveryContext? = null
+        WorshipRecoveryContext? = null,
+
+        currentZone: ZoneId? = null
 
     ): WorshipStreakRefreshResult =
 
@@ -311,7 +329,8 @@ class WorshipCoordinator(
 
                 profileId = profileId,
 
-                recoveryContext = recoveryContext
+                recoveryContext = recoveryContext,
+                currentZone = currentZone
             )
         }
 
@@ -321,7 +340,9 @@ class WorshipCoordinator(
 
         profileId: String,
 
-        recoveryContext: WorshipRecoveryContext?
+        recoveryContext: WorshipRecoveryContext?,
+
+        currentZone: ZoneId?
 
     ): WorshipStreakRefreshResult {
 
@@ -335,36 +356,48 @@ class WorshipCoordinator(
             )
         }
 
-        // Recovery Api Oranye membutuhkan konteks
-        // tanggal, lokasi, dan zona waktu yang valid.
-        val orange =
+        // Konteks manual tetap diprioritaskan.
+        // Jika tidak diberikan, gunakan provider berdasarkan zona aktual.
+        val orange = when (
+            val attempt = captureRefresh {
 
-            if (recoveryContext == null) {
+                val resolvedContext =
+                    recoveryContext ?: currentZone?.let { zone ->
 
-                WorshipRefreshAttempt.NotRequested
+                        recoveryContextProvider.create(
+                            profileId = profileId,
+                            currentZone = zone
+                        )
+                    }
 
-            } else {
-
-                captureRefresh {
+                resolvedContext?.let { context ->
 
                     orangeStreakUseCase.recover(
-
                         profileId = profileId,
-
-                        firstTrackedDate =
-                            recoveryContext.firstTrackedDate,
-
-                        currentZone =
-                            recoveryContext.currentZone,
-
-                        maxDaysPerRun =
-                            recoveryContext.maxDaysPerRun,
-
-                        resolveLocationKey =
-                            recoveryContext.resolveLocationKey
+                        firstTrackedDate = context.firstTrackedDate,
+                        currentZone = context.currentZone,
+                        maxDaysPerRun = context.maxDaysPerRun,
+                        resolveLocationKey = context.resolveLocationKey
                     )
                 }
             }
+        ) {
+            is WorshipRefreshAttempt.Completed -> {
+
+                val result = attempt.result
+
+                if (result == null) {
+                    WorshipRefreshAttempt.NotRequested
+                } else {
+                    WorshipRefreshAttempt.Completed(result)
+                }
+            }
+
+            is WorshipRefreshAttempt.Failed -> attempt
+
+            WorshipRefreshAttempt.NotRequested ->
+                WorshipRefreshAttempt.NotRequested
+        }
 
         return WorshipStreakRefreshResult(
 
