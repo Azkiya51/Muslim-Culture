@@ -18,6 +18,7 @@ import lat.pam.muslimculture.data.repository.SyncSummary
 import lat.pam.muslimculture.data.repository.UserRepository
 
 data class UserUiState(
+    val isAuthStateKnown: Boolean = false,
     val currentUser: FirebaseUser? = null,
     val profileId: String? = null,
     val isIdentityReady: Boolean = false,
@@ -45,6 +46,7 @@ class UserViewModel(
             userRepository.observeAuthState().collectLatest { user ->
                 _uiState.update {
                     it.copy(
+                        isAuthStateKnown = true,
                         currentUser = user,
                         profileId = null,
                         isIdentityReady = false,

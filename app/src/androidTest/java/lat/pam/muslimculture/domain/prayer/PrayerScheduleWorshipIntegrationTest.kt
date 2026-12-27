@@ -69,7 +69,6 @@ class PrayerScheduleWorshipIntegrationTest {
         dataStoreJob.cancelAndJoin()
         database.close()
         preferencesFile.delete()
-        Unit
     }
 
     private fun coordinatorAt(nowMillis: Long) = WorshipCoordinator(
