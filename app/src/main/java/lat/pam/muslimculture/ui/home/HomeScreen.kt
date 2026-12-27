@@ -42,6 +42,10 @@ import lat.pam.muslimculture.domain.checkin.CheckInResult
 import lat.pam.muslimculture.ui.checkin.PrayerCheckInDialog
 import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
 import lat.pam.muslimculture.ui.safar.SafarModeToggle
+import lat.pam.muslimculture.ui.safar.JamaCheckInDialog
+import lat.pam.muslimculture.domain.safar.JamaPair
+import lat.pam.muslimculture.domain.safar.JamaCheckInUseCase
+import lat.pam.muslimculture.domain.safar.JamaCheckInStatus
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import java.io.IOException
 import java.time.Instant
@@ -211,6 +215,70 @@ fun HomeScreen(
         !activeWorship.isLoading && !activeWorship.hasError &&
         activeOccurrence != null && activeOccurrence.schedule.type !in activeWorship.completedPrayers
 
+    var safarActive by remember(profileId) { mutableStateOf(false) }
+    LaunchedEffect(profileId, modePreferences) {
+        val id = profileId ?: return@LaunchedEffect
+        try {
+            modePreferences.observePreferences(id).collect { safarActive = it.isSafarActive }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            safarActive = false
+        }
+    }
+    val jamaPair = when (activeOccurrence?.schedule?.type) {
+        PrayerType.DZUHUR, PrayerType.ASHAR -> JamaPair.DZUHUR_ASHAR
+        PrayerType.MAGHRIB, PrayerType.ISYA -> JamaPair.MAGHRIB_ISYA
+        else -> null
+    }
+    val jamaUseCase = remember(context, modePreferences) {
+        JamaCheckInUseCase(MuslimCultureDatabase.getInstance(context), modePreferences)
+    }
+    var jamaTarget by remember(profileId, timeline, safarActive) {
+        mutableStateOf<Pair<PrayerOccurrence, JamaPair>?>(null)
+    }
+    val canJama = safarActive && canCheckIn && jamaPair != null &&
+        jamaPair.firstPrayer !in activeWorship.completedPrayers &&
+        jamaPair.secondPrayer !in activeWorship.completedPrayers
+    val pendingJama = jamaTarget
+    if (pendingJama != null && profileId != null && safarActive) {
+        val (occurrence, pair) = pendingJama
+        JamaCheckInDialog(
+            profileId = profileId,
+            prayerDate = occurrence.date,
+            pair = pair,
+            locationKey = occurrence.locationKey,
+            jamaCheckInUseCase = jamaUseCase,
+            onDismissRequest = { jamaTarget = null },
+            onSuccess = { jamaTarget = null },
+            onPreview = {
+                coordinator.previewJama(profileId, occurrence.date, pair, occurrence.locationKey)
+            },
+            onExecute = { expected, first, second ->
+                val recoveryContext = try {
+                    recovery.contextFor(profileId, today, zone)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                val action = coordinator.checkInJama(
+                    profileId = profileId,
+                    prayerDate = occurrence.date,
+                    pair = pair,
+                    locationKey = occurrence.locationKey,
+                    expectedJamaType = expected,
+                    isFirstPrayerCongregation = first,
+                    isSecondPrayerCongregation = second,
+                    recoveryContext = recoveryContext
+                )
+                if (action.result.status == JamaCheckInStatus.SUCCESS) {
+                    refreshWarning = recoveryContext == null || action.streakRefresh?.hasFailure == true
+                }
+                action.result
+            }
+        )
+    }
     val target = selected
     if (target != null && profileId != null) {
         key(profileId, target) {
@@ -465,6 +533,15 @@ fun HomeScreen(
                     }
                 } else {
                     Text("Tidak ada waktu shalat aktif.")
+                }
+                if (safarActive && jamaPair != null && activeOccurrence != null) {
+                    OutlinedButton(
+                        onClick = { jamaTarget = activeOccurrence to jamaPair },
+                        enabled = canJama,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Jama' ${jamaPair.firstPrayer.displayName} dan ${jamaPair.secondPrayer.displayName}")
+                    }
                 }
                 if (recoveryError) {
                     Text("Pembaruan streak gagal.", color = cs.error)
