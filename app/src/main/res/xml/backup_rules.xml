@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude
-        domain="file"
-        path="datastore/location_preferences.preferences_pb" />
-    <exclude
-        domain="sharedpref"
-        path="prayer_alarm_runtime.xml" />
+
+    <!-- Prevent automatic backup of sensitive local app data. -->
+
+    <exclude domain="root" path="." />
+    <exclude domain="file" path="." />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="external" path="." />
+
+    <!-- Device-protected storage. -->
+
+    <exclude domain="device_root" path="." />
+    <exclude domain="device_file" path="." />
+    <exclude domain="device_database" path="." />
+    <exclude domain="device_sharedpref" path="." />
+
 </full-backup-content>
