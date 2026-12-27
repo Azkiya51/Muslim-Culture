@@ -149,16 +149,16 @@ fun HomeScreen(
         )
     }
 
-    var storageReady by remember(profileId, timeline, resumeVersion) {
-        mutableStateOf(false)
-    }
-
-    var storageError by remember(profileId, timeline, resumeVersion) {
-        mutableStateOf(false)
-    }
-
     var retryStorage by remember(profileId, timeline) {
         mutableIntStateOf(0)
+    }
+
+    var storageReady by remember(profileId, timeline, resumeVersion, retryStorage) {
+        mutableStateOf(false)
+    }
+
+    var storageError by remember(profileId, timeline, resumeVersion, retryStorage) {
+        mutableStateOf(false)
     }
 
     LaunchedEffect(profileId, timeline, resumeVersion, retryStorage) {
@@ -214,7 +214,7 @@ fun HomeScreen(
             recoveryError = true
         }
     }
-    var selected by remember(profileId, timeline) {
+    var selected by remember(profileId, timeline, resumeVersion) {
         mutableStateOf<PrayerOccurrence?>(null)
     }
     var refreshWarning by remember(profileId) { mutableStateOf(false) }
@@ -241,7 +241,7 @@ fun HomeScreen(
     val jamaUseCase = remember(context, modePreferences) {
         JamaCheckInUseCase(MuslimCultureDatabase.getInstance(context), modePreferences)
     }
-    var jamaTarget by remember(profileId, timeline, safarActive) {
+    var jamaTarget by remember(profileId, timeline, resumeVersion, safarActive) {
         mutableStateOf<Pair<PrayerOccurrence, JamaPair>?>(null)
     }
     val canJama = safarActive && canCheckIn && jamaPair != null &&
@@ -287,7 +287,20 @@ fun HomeScreen(
                 prayerDate = target.date,
                 onDismissRequest = { selected = null },
                 onConfirm = { congregation ->
-                    val current = timeline?.statusAt(System.currentTimeMillis())?.active
+                    val confirmationTime = System.currentTimeMillis()
+                    val confirmationDate = Instant.ofEpochMilli(confirmationTime)
+                        .atZone(zone)
+                        .toLocalDate()
+
+                    val current = if (
+                        storageReady &&
+                        !storageError &&
+                        confirmationDate == today
+                    ) {
+                        timeline?.statusAt(confirmationTime)?.active
+                    } else {
+                        null
+                    }
                     if (current != target) {
                         CheckInResult.TOO_LATE
                     } else {
