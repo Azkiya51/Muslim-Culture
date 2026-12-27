@@ -42,4 +42,15 @@ interface PrayerScheduleDao {
         prayerDate: String,
         locationKey: String
     ): List<PrayerScheduleEntity>
+
+    @Query("""
+    SELECT * FROM prayer_schedules
+    WHERE profileId = :profileId
+    AND prayerDate = :prayerDate
+    ORDER BY scheduledAtMillis ASC
+""")
+    suspend fun getByProfileAndDate(
+        profileId: String,
+        prayerDate: String
+    ): List<PrayerScheduleEntity>
 }
