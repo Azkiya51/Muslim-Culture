@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import lat.pam.muslimculture.data.local.dao.PrayerCheckInDao
 import lat.pam.muslimculture.data.local.dao.PrayerScheduleDao
 import lat.pam.muslimculture.data.local.dao.StreakStateDao
@@ -17,7 +19,7 @@ import lat.pam.muslimculture.data.local.entity.StreakStateEntity
         PrayerScheduleEntity::class,
         StreakStateEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class MuslimCultureDatabase : RoomDatabase() {
@@ -30,6 +32,18 @@ abstract class MuslimCultureDatabase : RoomDatabase() {
 
     companion object {
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    ALTER TABLE prayer_schedules
+                    ADD COLUMN sunriseMillis INTEGER
+                    """.trimIndent()
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MuslimCultureDatabase? = null
 
@@ -39,9 +53,12 @@ abstract class MuslimCultureDatabase : RoomDatabase() {
                     context.applicationContext,
                     MuslimCultureDatabase::class.java,
                     "muslim_culture.db"
-                ).build().also {
-                    INSTANCE = it
-                }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also {
+                        INSTANCE = it
+                    }
             }
         }
     }

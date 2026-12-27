@@ -58,6 +58,7 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.adhan)
 
     // WorkManager
     implementation(libs.androidx.work.runtime.ktx)

@@ -1,43 +1,45 @@
+
 package lat.pam.muslimculture
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import lat.pam.muslimculture.data.repository.FirestoreSyncRepository
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.data.repository.StreakRepository
 import lat.pam.muslimculture.data.repository.UserRepository
-import lat.pam.muslimculture.ui.auth.AuthScreen
+import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
+import lat.pam.muslimculture.domain.alarm.PrayerAlarmNotifications
 import lat.pam.muslimculture.ui.auth.UserViewModel
-import lat.pam.muslimculture.ui.home.HomeScreen
+import lat.pam.muslimculture.ui.navigation.MuslimCultureApp
 
 class MainActivity : ComponentActivity() {
+    private val alarms by lazy { PrayerAlarmCoordinator.get(this) }
+
+    private val alarmReadyProfile =
+        kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    private lateinit var userViewModel: UserViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
 
         val database = MuslimCultureDatabase.getInstance(
             applicationContext
@@ -54,7 +56,7 @@ class MainActivity : ComponentActivity() {
             streakRepository = streakRepository
         )
 
-        val userViewModel = ViewModelProvider(
+        userViewModel = ViewModelProvider(
             this,
             UserViewModelFactory(
                 userRepository = userRepository,
@@ -62,108 +64,72 @@ class MainActivity : ComponentActivity() {
             )
         )[UserViewModel::class.java]
 
-        setContent {
-            val uiState by userViewModel.uiState.collectAsState()
+        PrayerAlarmNotifications.createChannels(this)
 
-            var isAuthScreenOpen by remember {
-                mutableStateOf(false)
-            }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                userViewModel.uiState
+                    .map { state ->
+                        state.profileId.takeIf { state.isIdentityReady }
+                    }
+                    .distinctUntilChanged()
+                    .collectLatest { profileId ->
+                        alarmReadyProfile.value = null
 
-            if (uiState.currentUser != null) {
-                isAuthScreenOpen = false
-            }
-
-            MaterialTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (
-                        isAuthScreenOpen &&
-                        uiState.currentUser == null
-                    ) {
-                        AuthScreen(
-                            onSubmit = { email, password, isRegister, onResult ->
-                                userViewModel.authenticate(
-                                    email = email,
-                                    password = password,
-                                    isRegister = isRegister,
-                                    onResult = onResult
-                                )
-                            },
-                            onCancel = {
-                                isAuthScreenOpen = false
-                            }
-                        )
-                    } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(
-                                        horizontal = 16.dp,
-                                        vertical = 10.dp
-                                    ),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (uiState.currentUser != null) {
-                                    Text(
-                                        text = uiState.currentUser?.email
-                                            ?: "Pengguna"
-                                    )
-
-                                    Button(
-                                        onClick = {
-                                            userViewModel.logout()
-                                        }
-                                    ) {
-                                        Text("Logout")
-                                    }
-                                } else {
-                                    Text("Muslim Culture")
-
-                                    Button(
-                                        onClick = {
-                                            isAuthScreenOpen = true
-                                        }
-                                    ) {
-                                        Text("Masuk")
-                                    }
-                                }
+                        try {
+                            if (profileId == null) {
+                                alarms.pauseUntilProfileResolved()
+                                return@collectLatest
                             }
 
-                            if (uiState.isSyncing) {
-                                Text(
-                                    text = "Menyinkronkan data...",
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp,
-                                        vertical = 4.dp
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
+                            alarms.setActiveProfile(profileId)
+                            alarmReadyProfile.value = profileId
+                            alarms.observeChanges()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            alarmReadyProfile.value = null
+                            Log.w(
+                                "PrayerAlarm",
+                                "Preference observer stopped",
+                                e
+                            )
 
-                            uiState.syncErrorMessage?.let { message ->
-                                Text(
-                                    text = "Sinkronisasi gagal: $message",
-                                    modifier = Modifier.padding(
-                                        horizontal = 16.dp,
-                                        vertical = 4.dp
-                                    ),
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                HomeScreen()
+                            if (alarms.activeProfileId.value == profileId) {
+                                alarms.refresh()
                             }
                         }
                     }
+            }
+        }
+
+        setContent {
+            val uiState by userViewModel.uiState.collectAsState()
+            val readyAlarmProfile by alarmReadyProfile.collectAsState()
+
+            MuslimCultureApp(
+                account = uiState,
+                onAuthenticate = userViewModel::authenticate,
+                onLogout = userViewModel::logout,
+                alarmProfileId = readyAlarmProfile
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        // Re-check special access and notification settings after returning.
+        if (::userViewModel.isInitialized) {
+            lifecycleScope.launch {
+                val profile = userViewModel.uiState.value
+
+                if (
+                    profile.isIdentityReady &&
+                    profile.profileId != null &&
+                    profile.profileId == alarms.activeProfileId.value
+                ) {
+                    alarms.refresh()
                 }
             }
         }

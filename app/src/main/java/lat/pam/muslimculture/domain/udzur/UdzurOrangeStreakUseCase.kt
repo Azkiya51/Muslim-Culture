@@ -1,3 +1,4 @@
+
 package lat.pam.muslimculture.domain.udzur
 
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
@@ -7,6 +8,8 @@ import lat.pam.muslimculture.data.model.PrayerType
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.data.repository.StreakRepository
 import lat.pam.muslimculture.domain.streak.OrangeStreakDayContext
+import lat.pam.muslimculture.domain.streak.MissingHistoricalScheduleUseCase
+import lat.pam.muslimculture.domain.streak.OrangeStreakDayWindow
 import lat.pam.muslimculture.domain.streak.OrangeStreakRecoveryResult
 import lat.pam.muslimculture.domain.streak.OrangeStreakRecoveryStatus
 import lat.pam.muslimculture.domain.streak.OrangeStreakRecoveryUseCase
@@ -31,12 +34,104 @@ class UdzurOrangeStreakUseCase(
     private val recoveryUseCase =
         OrangeStreakRecoveryUseCase(database, clock)
 
+    private val missingScheduleUseCase =
+        MissingHistoricalScheduleUseCase(database, clock)
+
+    // ==================================================
+    // RECOVERY DENGAN KONTEKS LAMA
+    // ==================================================
+
     suspend fun recover(
         profileId: String,
         firstTrackedDate: LocalDate,
         currentZone: ZoneId,
         maxDaysPerRun: Int = 31,
         resolveLocationKey: suspend (LocalDate) -> String?
+    ): OrangeStreakRecoveryResult {
+
+        // Pertahankan kompatibilitas pemanggilan lama.
+        return recoverInternal(
+            profileId = profileId,
+            firstTrackedDate = firstTrackedDate,
+            currentZone = currentZone,
+            maxDaysPerRun = maxDaysPerRun
+        ) { prayerDate, history ->
+
+            resolveDayContext(
+                profileId = profileId,
+                prayerDate = prayerDate,
+                locationKey = resolveLocationKey(prayerDate),
+                history = history
+            )
+        }
+    }
+
+    // ==================================================
+    // CROSS-LOCATION RECOVERY
+    // ==================================================
+
+    suspend fun recoverWithDayWindow(
+        profileId: String,
+        firstTrackedDate: LocalDate,
+        currentZone: ZoneId,
+        maxDaysPerRun: Int = 31,
+        resolveDayWindow:
+        suspend (LocalDate) -> OrangeStreakDayWindow?
+    ): OrangeStreakRecoveryResult {
+
+        return recoverInternal(
+            profileId = profileId,
+            firstTrackedDate = firstTrackedDate,
+            currentZone = currentZone,
+            maxDaysPerRun = maxDaysPerRun,
+            allowMissingDayFallback = true
+        ) { prayerDate, history ->
+
+            val window = resolveDayWindow(prayerDate)
+
+            if (window == null) {
+
+                // Tunda recovery jika batas hari
+                // ibadah tidak dapat divalidasi.
+                null
+
+            } else {
+
+                // Gunakan timestamp aktual meskipun
+                // lokasi dan zona waktu berbeda.
+                val freezeDay =
+                    UdzurFreezePolicy.isOrangeDayFrozen(
+                        periods = history.periods,
+
+                        dayStartMillis =
+                            window.dayStartMillis,
+
+                        nextSubuhMillis =
+                            window.nextSubuhMillis
+                    )
+
+                OrangeStreakDayContext(
+                    locationKey = window.currentLocationKey,
+                    freezeDay = freezeDay,
+                    dayWindow = window
+                )
+            }
+        }
+    }
+
+    // ==================================================
+    // INTERNAL RECOVERY
+    // ==================================================
+
+    private suspend fun recoverInternal(
+        profileId: String,
+        firstTrackedDate: LocalDate,
+        currentZone: ZoneId,
+        maxDaysPerRun: Int,
+        allowMissingDayFallback: Boolean = false,
+        resolveContext:
+        suspend (LocalDate, UdzurHistory) ->
+        OrangeStreakDayContext?
     ): OrangeStreakRecoveryResult {
 
         require(profileId.isNotBlank())
@@ -71,7 +166,7 @@ class UdzurOrangeStreakUseCase(
         }
 
         // Evaluasi tanggal secara berurutan.
-        return recoveryUseCase.recover(
+        return recoveryUseCase.recoverWithMissingDayFallback(
             profileId = profileId,
             firstTrackedDate = firstTrackedDate,
             currentZone = currentZone,
@@ -79,16 +174,30 @@ class UdzurOrangeStreakUseCase(
 
             resolveDayContext = { prayerDate ->
 
-                resolveDayContext(
-                    profileId = profileId,
-                    prayerDate = prayerDate,
-                    locationKey =
-                        resolveLocationKey(prayerDate),
-                    history = history
-                )
+                resolveContext(prayerDate, history)
+            },
+
+            evaluateMissingDay = { prayerDate ->
+
+                if (allowMissingDayFallback) {
+
+                    missingScheduleUseCase.evaluateLocalMissedDay(
+                        profileId = profileId,
+                        prayerDate = prayerDate,
+                        history = history
+                    )
+
+                } else {
+
+                    null
+                }
             }
         )
     }
+
+    // ==================================================
+    // RESOLVE DAY CONTEXT
+    // ==================================================
 
     private suspend fun resolveDayContext(
         profileId: String,
@@ -142,6 +251,10 @@ class UdzurOrangeStreakUseCase(
         )
     }
 
+    // ==================================================
+    // FIND SUBUH
+    // ==================================================
+
     private suspend fun findSubuh(
         profileId: String,
         date: LocalDate,
@@ -178,6 +291,10 @@ class UdzurOrangeStreakUseCase(
             validDate
         }
     }
+
+    // ==================================================
+    // DEFERRED RECOVERY RESULT
+    // ==================================================
 
     private suspend fun deferredResult(
         profileId: String,

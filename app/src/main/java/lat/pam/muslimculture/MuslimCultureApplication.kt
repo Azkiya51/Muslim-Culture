@@ -54,12 +54,12 @@ class MuslimCultureApplication : Application() {
         if (!isDebuggable) return
 
         FirebaseAuth.getInstance().useEmulator(
-            "10.0.2.2",
+            "127.0.0.1",
             9099
         )
 
         FirebaseFirestore.getInstance().useEmulator(
-            "10.0.2.2",
+            "127.0.0.1",
             8080
         )
     }
