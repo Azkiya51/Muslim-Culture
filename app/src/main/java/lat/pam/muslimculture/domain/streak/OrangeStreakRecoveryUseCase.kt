@@ -8,7 +8,8 @@ import java.time.ZoneId
 
 data class OrangeStreakDayContext(
     val locationKey: String,
-    val freezeDay: Boolean
+    val freezeDay: Boolean,
+    val dayWindow: OrangeStreakDayWindow? = null
 ) {
     init {
         require(locationKey.isNotBlank())
@@ -51,6 +52,48 @@ class OrangeStreakRecoveryUseCase(
         maxDaysPerRun: Int = 31,
         resolveDayContext:
         suspend (LocalDate) -> OrangeStreakDayContext?
+    ): OrangeStreakRecoveryResult {
+
+        return recoverInternal(
+            profileId = profileId,
+            firstTrackedDate = firstTrackedDate,
+            currentZone = currentZone,
+            maxDaysPerRun = maxDaysPerRun,
+            resolveDayContext = resolveDayContext,
+            evaluateMissingDay = null
+        )
+    }
+
+    suspend fun recoverWithMissingDayFallback(
+        profileId: String,
+        firstTrackedDate: LocalDate,
+        currentZone: ZoneId,
+        maxDaysPerRun: Int = 31,
+        resolveDayContext:
+            suspend (LocalDate) -> OrangeStreakDayContext?,
+        evaluateMissingDay:
+            suspend (LocalDate) -> OrangeStreakEvaluation?
+    ): OrangeStreakRecoveryResult {
+
+        return recoverInternal(
+            profileId = profileId,
+            firstTrackedDate = firstTrackedDate,
+            currentZone = currentZone,
+            maxDaysPerRun = maxDaysPerRun,
+            resolveDayContext = resolveDayContext,
+            evaluateMissingDay = evaluateMissingDay
+        )
+    }
+
+    private suspend fun recoverInternal(
+        profileId: String,
+        firstTrackedDate: LocalDate,
+        currentZone: ZoneId,
+        maxDaysPerRun: Int,
+        resolveDayContext:
+            suspend (LocalDate) -> OrangeStreakDayContext?,
+        evaluateMissingDay:
+            (suspend (LocalDate) -> OrangeStreakEvaluation?)?
     ): OrangeStreakRecoveryResult {
 
         require(profileId.isNotBlank())
@@ -108,20 +151,29 @@ class OrangeStreakRecoveryUseCase(
             // Mengambil konteks lokasi dan freeze
             // yang berlaku pada tanggal ibadah tersebut.
             val dayContext = resolveDayContext(nextDate)
-                ?: return finish(
-                    status =
-                        OrangeStreakRecoveryStatus.MISSING_DAY_CONTEXT,
 
-                    pendingDate = nextDate
-                )
+            val evaluation = if (dayContext != null) {
 
-            val evaluation =
                 orangeStreakUseCase.evaluateDay(
                     profileId = profileId,
                     prayerDate = nextDate,
                     locationKey = dayContext.locationKey,
-                    freezeDay = dayContext.freezeDay
+                    freezeDay = dayContext.freezeDay,
+                    dayWindow = dayContext.dayWindow
                 )
+
+            } else {
+
+                // Gunakan fallback hanya apabila hari yang
+                // terlewat dapat dibuktikan secara konservatif.
+                evaluateMissingDay?.invoke(nextDate)
+                    ?: return finish(
+                        status =
+                            OrangeStreakRecoveryStatus.MISSING_DAY_CONTEXT,
+
+                        pendingDate = nextDate
+                    )
+            }
 
             state = evaluation.state
 

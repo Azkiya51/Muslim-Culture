@@ -44,13 +44,19 @@ interface PrayerScheduleDao {
     ): List<PrayerScheduleEntity>
 
     @Query("""
-        SELECT * FROM prayer_schedules
-        WHERE profileId = :profileId
-        AND prayerDate = :prayerDate
-        ORDER BY scheduledAtMillis ASC
-    """)
-    suspend fun getHistoricalDay(
+    SELECT * FROM prayer_schedules
+    WHERE profileId = :profileId
+    AND prayerDate = :prayerDate
+    ORDER BY scheduledAtMillis ASC
+""")
+    suspend fun getByProfileAndDate(
         profileId: String,
         prayerDate: String
     ): List<PrayerScheduleEntity>
+
+    suspend fun getHistoricalDay(
+        profileId: String,
+        prayerDate: String
+    ): List<PrayerScheduleEntity> =
+        getByProfileAndDate(profileId, prayerDate)
 }
