@@ -5,6 +5,7 @@ import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import lat.pam.muslimculture.data.model.PrayerType
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.data.repository.StreakRepository
+import lat.pam.muslimculture.domain.streak.OrangeStreakDayWindowResolver
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -27,6 +28,9 @@ class WorshipRecoveryContextProvider(
 
     private val scheduleDao =
         database.prayerScheduleDao()
+
+    private val dayWindowResolver =
+        OrangeStreakDayWindowResolver(database)
 
     /**
      * Menghasilkan konteks recovery untuk profil tertentu.
@@ -106,6 +110,14 @@ class WorshipRecoveryContextProvider(
             firstTrackedDate = startingDate,
             currentZone = currentZone,
             maxDaysPerRun = maxDaysPerRun,
+
+            resolveDayWindow = { prayerDate ->
+
+                dayWindowResolver.resolve(
+                    profileId = profileId,
+                    prayerDate = prayerDate
+                )
+            },
 
             resolveLocationKey = { prayerDate ->
 

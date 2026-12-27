@@ -277,33 +277,108 @@ error atau percobaan ulang yang terkontrol.
 Kegagalan refresh tidak berarti check-in yang sudah
 berhasil disimpan harus diulang.
 
-## 13. Batasan implementasi saat ini
+## 13. Cross-Location dan Missing Historical Schedule Recovery
 
-- Tracking awal dimulai berdasarkan riwayat check-in
-  pertama yang tersimpan.
-- Recovery menggunakan maksimal 31 hari per eksekusi.
-- Riwayat jadwal yang hilang tidak dibuat secara asumsi.
-- Perpindahan lokasi dengan konteks historis yang tidak
-  dapat divalidasi menyebabkan finalisasi ditunda.
-- Tidak ada perubahan skema Room pada implementasi ini.
-- Integrasi HomeScreen dan lifecycle masih menjadi
-  tanggung jawab integrasi UI.
-- Integrasi cloud tetap mengikuti kontrak sinkronisasi
-  yang sudah ditetapkan.
+### Cross-Location Recovery
+
+Recovery mendukung perubahan koordinat GPS, lokasi,
+dan zona waktu antarhari.
+
+Batas hari ibadah menggunakan:
+
+- Timestamp Subuh pada tanggal ibadah.
+- Timestamp Subuh berikutnya dari jadwal aktual.
+- Validasi urutan waktu absolut.
+- Validasi ulang konteks sebelum finalisasi.
+
+Location key pada kedua tanggal tidak harus sama.
+
+Mode Udzur menggunakan batas hari aktual untuk
+menentukan periode freeze.
+
+Apabila check-in yang sudah tersimpan bertentangan
+dengan batas historis terbaru, recovery ditunda.
+
+### Missing Historical Schedule Recovery
+
+Fallback tersedia untuk profil lokal (local-)
+yang memiliki riwayat finalisasi sebelumnya.
+
+Hari dapat difinalisasi sebagai MISSED apabila:
+
+- Jadwal salah satu atau kedua tanggal benar-benar hilang.
+- Tidak ada check-in pada tanggal tersebut.
+- Hari dipastikan telah berakhir menggunakan batas
+  waktu konservatif.
+- Tidak ada kemungkinan overlap periode Udzur.
+- Tanggal diproses secara berurutan.
+
+Fallback hanya mereset Api Oranye dan memperbarui
+tanggal finalisasi.
+
+Fallback tidak membuat jadwal atau koordinat historis
+palsu dan tidak mereset Api Biru.
+
+### Kontrak Integrasi UI
+
+Pemanggilan WorshipCoordinator tetap sama:
+
+```kotlin
+val refresh = worshipCoordinator.refreshStreaks(
+    profileId = profileId,
+    currentZone = ZoneId.of(timeline.today.zoneId)
+)
+```
+
+Tidak diperlukan perubahan signature tambahan pada UI.
+
+Tetap gunakan StreakRepository sebagai sumber data
+counter dan tangani status recovery yang tertunda.
+
+### Batasan
+
+- Recovery maksimal 31 hari per eksekusi secara default.
+- Jadwal parsial atau tidak konsisten tetap ditunda.
+- Hari dengan check-in tetapi jadwal hilang tetap ditunda.
+- Riwayat Udzur yang tidak diketahui tetap ditunda.
+- Akun Firebase tidak menggunakan fallback profil lokal.
+- Penanganan gap akun cloud membutuhkan validasi
+  kelengkapan riwayat sinkronisasi.
+- Recovery lintas lokasi tidak mengubah aturan validasi
+  check-in shalat yang sudah tersedia.
+- Tidak ada perubahan skema Room atau konfigurasi Firebase.
+- Integrasi HomeScreen dan lifecycle masih diperlukan.
 
 ## 14. Testing Results
 
-### Android 17 — Pixel 10 Pro
+### Android 17 - Pixel 10 Pro
 
+- Android build: PASS
+- Unit tests: PASS
 - WorshipRecoveryContextProviderTest: 7/7 PASS
 - WorshipRecoveryIntegrationTest: 7/7 PASS
-- Full instrumentation tests: 186/186 PASS
-- Build Android: SUCCESS
-- Unit tests: SUCCESS
+- OrangeStreakDayWindowResolverTest: 6/6 PASS
+- CrossLocationWorshipRecoveryTest: 6/6 PASS
+- MissingHistoricalScheduleRecoveryTest: 7/7 PASS
+- Full instrumentation tests: 205/205 PASS
 
-### Android 8.0 — API 26
+### Android 8.0 - Medium Phone (API 26)
 
-- Build dan pengujian: SUCCESS
+- Android build: PASS
+- Unit tests: PASS
+- Full instrumentation tests: 205/205 PASS
+
+### Regression Coverage
+
+- Validasi check-in dan batas akhir Subuh.
+- Api Oranye dan pergantian hari.
+- Api Biru kumulatif.
+- Pencegahan streak duplikat.
+- Mode Udzur dan freeze streak.
+- Mode Safar dan check-in jama'.
+- Recovery lintas lokasi dan zona waktu.
+- Recovery beberapa hari untuk profil lokal.
+- Perlindungan terhadap jadwal historis yang ambigu.
 
 ## 15. Checklist Integrasi UI
 

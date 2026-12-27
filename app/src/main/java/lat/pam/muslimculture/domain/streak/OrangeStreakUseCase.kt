@@ -21,11 +21,15 @@ class OrangeStreakUseCase(
     private val streakRepository =
         StreakRepository(database)
 
+    private val dayWindowResolver =
+        OrangeStreakDayWindowResolver(database)
+
     suspend fun evaluateDay(
         profileId: String,
         prayerDate: LocalDate,
         locationKey: String,
-        freezeDay: Boolean
+        freezeDay: Boolean,
+        dayWindow: OrangeStreakDayWindow? = null
     ): OrangeStreakEvaluation {
 
         require(profileId.isNotBlank())
@@ -68,7 +72,8 @@ class OrangeStreakUseCase(
                 prayerRepository.getSchedules(
                     profileId = profileId,
                     prayerDate = tomorrow.toString(),
-                    locationKey = locationKey
+                    locationKey = dayWindow?.nextLocationKey
+                        ?: locationKey
                 )
 
             val nextSubuh = nextDaySchedules.firstOrNull {
@@ -96,13 +101,52 @@ class OrangeStreakUseCase(
                 }.getOrNull()
             }
 
+            // Validasi ulang window di dalam transaksi.
+            // Jangan gunakan konteks yang sudah berubah.
+            val verifiedNextSubuhMillis =
+                if (dayWindow == null) {
+
+                    nextSubuhMillis
+
+                } else {
+
+                    val latestWindow =
+                        dayWindowResolver.resolve(
+                            profileId,
+                            prayerDate
+                        )
+
+                    val checkInsWithinWindow =
+                        checkIns.all { record ->
+
+                            record.checkedInAtMillis >=
+                                dayWindow.dayStartMillis &&
+                            record.checkedInAtMillis <
+                                dayWindow.nextSubuhMillis
+                        }
+
+                    if (
+                        latestWindow == dayWindow &&
+                        dayWindow.currentLocationKey == locationKey &&
+                        nextSubuhMillis == dayWindow.nextSubuhMillis &&
+                        checkInsWithinWindow
+                    ) {
+
+                        nextSubuhMillis
+
+                    } else {
+
+                        null
+                    }
+                }
+
             // Evaluasi Api Oranye.
             val evaluation =
                 OrangeStreakCalculator.evaluateDay(
                     previousState = previousState,
                     prayerDate = prayerDate,
                     checkedPrayerTypes = checkedPrayerTypes,
-                    nextSubuhMillis = nextSubuhMillis,
+                    nextSubuhMillis = verifiedNextSubuhMillis,
                     currentTimeMillis = clock.millis(),
                     freezeDay = freezeDay
                 )
