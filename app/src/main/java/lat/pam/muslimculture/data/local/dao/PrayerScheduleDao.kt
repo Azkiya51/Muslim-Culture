@@ -53,10 +53,4 @@ interface PrayerScheduleDao {
         profileId: String,
         prayerDate: String
     ): List<PrayerScheduleEntity>
-
-    suspend fun getHistoricalDay(
-        profileId: String,
-        prayerDate: String
-    ): List<PrayerScheduleEntity> =
-        getByProfileAndDate(profileId, prayerDate)
 }
