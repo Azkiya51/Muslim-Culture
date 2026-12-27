@@ -53,6 +53,8 @@ import lat.pam.muslimculture.ui.navigation.MuslimCultureApp
 
 class MainActivity : ComponentActivity() {
     private val alarms by lazy { PrayerAlarmCoordinator.get(this) }
+    private val alarmReadyProfile =
+        kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private lateinit var userViewModel: UserViewModel
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -90,20 +92,23 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 userViewModel.uiState
                     .map { state ->
-                        state.profileId.takeIf { state.isIdentityReady && state.currentUser != null && state.profileId == state.currentUser.uid }
+                        state.profileId.takeIf { state.isIdentityReady }
                     }
                     .distinctUntilChanged()
                     .collectLatest { profileId ->
+                        alarmReadyProfile.value = null
                         try {
                             if (profileId == null) {
                                 alarms.pauseUntilProfileResolved()
                                 return@collectLatest
                             }
                             alarms.setActiveProfile(profileId)
+                            alarmReadyProfile.value = profileId
                             alarms.observeChanges()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            alarmReadyProfile.value = null
                             Log.w("PrayerAlarm", "Preference observer stopped", e)
                             if (alarms.activeProfileId.value == profileId) {
                                 alarms.refresh()
@@ -115,21 +120,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by userViewModel.uiState.collectAsState()
-            val activeAlarmProfile by alarms.activeProfileId.collectAsState()
-
-            val account = if (
-                uiState.currentUser != null &&
-                uiState.profileId != activeAlarmProfile
-            ) {
-                uiState.copy(isIdentityReady = false)
-            } else {
-                uiState
-            }
+            val readyAlarmProfile by alarmReadyProfile.collectAsState()
 
             MuslimCultureApp(
-                account = account,
+                account = uiState,
                 onAuthenticate = userViewModel::authenticate,
-                onLogout = userViewModel::logout
+                onLogout = userViewModel::logout,
+                alarmProfileId = readyAlarmProfile
             )
         }
     }
@@ -140,7 +137,7 @@ class MainActivity : ComponentActivity() {
         if (::userViewModel.isInitialized) {
             lifecycleScope.launch {
                 val profile = userViewModel.uiState.value
-                if (profile.currentUser != null && profile.isIdentityReady && profile.profileId != null &&
+                if (profile.isIdentityReady && profile.profileId != null &&
                     profile.profileId == alarms.activeProfileId.value
                 ) {
                     alarms.refresh()

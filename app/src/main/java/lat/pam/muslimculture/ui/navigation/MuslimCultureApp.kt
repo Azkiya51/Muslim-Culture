@@ -27,6 +27,9 @@ import lat.pam.muslimculture.R
 import lat.pam.muslimculture.core.theme.SenjaTheme
 import lat.pam.muslimculture.ui.components.SenjaPanel
 import lat.pam.muslimculture.ui.alarm.AlarmPreferencesScreen
+import androidx.compose.ui.platform.LocalContext
+import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
+import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
 import lat.pam.muslimculture.ui.home.HomeScreen
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserUiState
@@ -47,7 +50,8 @@ private val tabs = listOf(AppRoute.HOME, AppRoute.QIBLA, AppRoute.CIRCLE, AppRou
 fun MuslimCultureApp(
     account: UserUiState? = null,
     onAuthenticate: ((String, String, Boolean, (String?) -> Unit) -> Unit)? = null,
-    onLogout: () -> Unit = {}
+    onLogout: () -> Unit = {},
+    alarmProfileId: String? = null
 ) {
     SenjaTheme {
         if (account != null) {
@@ -62,21 +66,10 @@ fun MuslimCultureApp(
                     return@SenjaTheme
                 }
 
-                account.currentUser == null -> {
-                    if (onAuthenticate != null) {
-                        AuthScreen(
-                            onSubmit = onAuthenticate,
-                            onCancel = {},
-                            allowCancel = false
-                        )
-                    } else {
-                        Text("Autentikasi tidak tersedia.")
-                    }
-                    return@SenjaTheme
-                }
+
 
                 !account.isIdentityReady ||
-                    account.profileId != account.currentUser.uid -> {
+                    account.profileId == null || (account.currentUser != null && account.profileId != account.currentUser.uid) -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -100,7 +93,7 @@ fun MuslimCultureApp(
             }
         }
 
-        key(account?.currentUser?.uid) {
+        key(account?.profileId) {
         var tab by rememberSaveable { mutableStateOf(AppRoute.HOME.name) }
         var overlay by rememberSaveable { mutableStateOf<String?>(null) }
         var authFromSettings by rememberSaveable { mutableStateOf(false) }
@@ -166,6 +159,22 @@ fun MuslimCultureApp(
                                 }
                                 AppRoute.SETTINGS -> SenjaPanel {
                                     Text("Preferensi ibadah", style = MaterialTheme.typography.titleMedium)
+
+                                    val activeProfile = account?.profileId
+
+                                    if (account?.isIdentityReady == true && activeProfile != null) {
+                                        val context = LocalContext.current
+                                        val alarmController = remember(context) {
+                                            PrayerAlarmCoordinator.get(context)
+                                        }
+
+                                        key(activeProfile) {
+                                            UdzurModeToggle(
+                                                profileId = activeProfile,
+                                                preferencesRepository = alarmController.preferences
+                                            )
+                                        }
+                                    }
                                     Text("Tampilan mengikuti tema terang atau gelap perangkat.")
                                     OutlinedButton(onClick = { overlay = AppRoute.ALARM.name },
                                         modifier = Modifier.fillMaxWidth()) { Text("Pengaturan alarm") }
@@ -186,9 +195,19 @@ fun MuslimCultureApp(
                                     }
                                 }
                                 AppRoute.ALARM -> {
-                                    AlarmPreferencesScreen(
-                                        onDismiss = { goBack() }
-                                    )
+                                    if (
+                                        account?.isIdentityReady == true &&
+                                        alarmProfileId != null &&
+                                        account.profileId == alarmProfileId
+                                    ) {
+                                        AlarmPreferencesScreen(
+                                            onDismiss = { goBack() }
+                                        )
+                                    } else {
+                                        SenjaPanel {
+                                            Text("Menyiapkan pengaturan alarm...")
+                                        }
+                                    }
                                 }
                                 AppRoute.AUTH -> SenjaPanel {
                                     Text("Akun Muslim Culture", style = MaterialTheme.typography.titleMedium)
