@@ -200,24 +200,24 @@ fun HomeScreen(
             modePreferences
         )
     }
-    var recoveryError by remember(profileId, timeline) { mutableStateOf(false) }
+    var recoveryMessage by remember(profileId, timeline) { mutableStateOf<String?>(null) }
     var retryRecovery by remember(profileId, timeline) { mutableIntStateOf(0) }
     LaunchedEffect(profileId, timeline, resumeVersion, storageReady, retryRecovery, activeOccurrence?.date, activeOccurrence?.schedule?.type) {
         val id = profileId ?: return@LaunchedEffect
         if (!storageReady || timeline == null) return@LaunchedEffect
         try {
             val result = coordinator.refreshStreaks(id, currentZone = zone)
-            recoveryError = result.hasFailure
+            recoveryMessage = result.recoveryMessage()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            recoveryError = true
+            recoveryMessage = "Pembaruan streak gagal. Silakan coba lagi."
         }
     }
     var selected by remember(profileId, timeline, resumeVersion) {
         mutableStateOf<PrayerOccurrence?>(null)
     }
-    var refreshWarning by remember(profileId) { mutableStateOf(false) }
+
     val canCheckIn = profileId != null && storageReady && !storageError &&
         !activeWorship.isLoading && !activeWorship.hasError &&
         activeOccurrence != null && activeOccurrence.schedule.type !in activeWorship.completedPrayers
@@ -273,7 +273,7 @@ fun HomeScreen(
                     currentZone = zone
                 )
                 if (action.result.status == JamaCheckInStatus.SUCCESS) {
-                    refreshWarning = action.streakRefresh?.hasFailure == true
+                    recoveryMessage = action.streakRefresh?.recoveryMessage()
                 }
                 action.result
             }
@@ -312,7 +312,7 @@ fun HomeScreen(
                             isCongregation = congregation,
                             currentZone = zone
                         )
-                        refreshWarning = action.streakRefresh?.hasFailure == true
+                        recoveryMessage = action.streakRefresh?.recoveryMessage()
                         action.result
                     }
                 },
@@ -552,12 +552,14 @@ fun HomeScreen(
                         Text("Jama' ${jamaPair.firstPrayer.displayName} dan ${jamaPair.secondPrayer.displayName}")
                     }
                 }
-                if (recoveryError) {
-                    Text("Pembaruan streak gagal.", color = cs.error)
-                    TextButton(onClick = { retryRecovery++ }) { Text("Coba lagi") }
-                }
-                if (refreshWarning) {
-                    Text("Check-in tersimpan, tetapi pembaruan streak gagal.", color = cs.error)
+                recoveryMessage?.let { message ->
+                    Text(message, color = cs.onSurfaceVariant)
+                    TextButton(
+                        enabled = storageReady && !storageError,
+                        onClick = { retryRecovery++ }
+                    ) {
+                        Text("Perbarui streak")
+                    }
                 }
             }
         }
