@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.work.testing.WorkManagerTestInitHelper
 import lat.pam.muslimculture.data.repository.AccountDeletionException
 import lat.pam.muslimculture.data.repository.AccountDeletionFailureStage
 import lat.pam.muslimculture.data.repository.shouldRestoreSyncOnDeletionFailure
@@ -29,15 +28,18 @@ class SyncDeletionGuardPersistenceTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
         SyncScheduler.clearDeletionInProgress(context, uidA)
         SyncScheduler.clearDeletionInProgress(context, uidB)
+        WorkManager.getInstance(context).cancelUniqueWork(oneTimeWorkName).result.get()
+        WorkManager.getInstance(context).cancelUniqueWork(periodicWorkName).result.get()
     }
 
     @After
     fun tearDown() {
         SyncScheduler.clearDeletionInProgress(context, uidA)
         SyncScheduler.clearDeletionInProgress(context, uidB)
+        WorkManager.getInstance(context).cancelUniqueWork(oneTimeWorkName).result.get()
+        WorkManager.getInstance(context).cancelUniqueWork(periodicWorkName).result.get()
     }
 
     @Test
@@ -63,7 +65,8 @@ class SyncDeletionGuardPersistenceTest {
         )
         assertTrue(shouldRestoreSyncOnDeletionFailure(preLockError))
 
-        SyncScheduler.restoreSyncAfterAbortedDeletion(context, uidA)
+        // Controlled active UID models Auth Emulator's authenticated session.
+        SyncScheduler.restoreSyncAfterAbortedDeletion(context, uidA, uidA)
 
         // Guard for uidA cleared from both memory and SharedPreferences; uidB untouched.
         SyncScheduler.clearDeletionInProgress(uidA)
@@ -75,8 +78,27 @@ class SyncDeletionGuardPersistenceTest {
         val oneTimeInfos = wm.getWorkInfosForUniqueWork(oneTimeWorkName).get()
         val periodicInfos = wm.getWorkInfosForUniqueWork(periodicWorkName).get()
 
-        assertTrue(oneTimeInfos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING })
-        assertTrue(periodicInfos.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING })
+        assertTrue(oneTimeInfos.any { it.state in setOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.SUCCEEDED) })
+        assertTrue(periodicInfos.any { it.state in setOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING) })
+    }
+
+    @Test
+    fun authenticatedUidBCanScheduleBothWorkersWhileUidAGuardRemainsActive() {
+        SyncScheduler.markDeletionInProgress(context, uidA)
+
+        // The explicit UID is the controlled identity supplied by the auth listener.
+        SyncScheduler.enqueuePeriodicSyncForUid(context, uidB)
+        SyncScheduler.enqueueOneTimeSyncForUid(context, uidB)
+
+        assertTrue(SyncScheduler.isDeletionInProgress(context, uidA))
+        assertFalse(SyncScheduler.isDeletionInProgress(context, uidB))
+        val wm = WorkManager.getInstance(context)
+        assertTrue(wm.getWorkInfosForUniqueWork(oneTimeWorkName).get().any {
+            it.state in setOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.SUCCEEDED)
+        })
+        assertTrue(wm.getWorkInfosForUniqueWork(periodicWorkName).get().any {
+            it.state in setOf(WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING)
+        })
     }
 
     @Test

@@ -252,11 +252,25 @@ async function deleteAccountDataAndAuth({
         throw error;
     }
 
-    if (!skipAuthTimeCheck) {
+    const normalizedUid = uid.trim();
+
+    // A previous authenticated attempt already created a server lock. Its
+    // owner may need to resume after a timeout/restart, even when auth_time
+    // has since aged out. The token is still verified by callable auth, and
+    // only pre-existing deletion states qualify for this recovery path.
+    const existingLock = await firestore
+        .collection("deletionLocks")
+        .doc(normalizedUid)
+        .get();
+    const existingStatus = existingLock && existingLock.exists
+        ? (existingLock.data() || {}).status
+        : null;
+    const isResumingDeletion = ["deleting", "failed", "pending_auth", "completed"]
+        .includes(existingStatus);
+
+    if (!skipAuthTimeCheck && !isResumingDeletion) {
         validateRecentAuth(authTimeSeconds, nowSeconds);
     }
-
-    const normalizedUid = uid.trim();
 
     // 1. Atomically acquire deletion lock FIRST so Rules block any new Circle
     //    creation/update or user write before we inspect Circle ownership.

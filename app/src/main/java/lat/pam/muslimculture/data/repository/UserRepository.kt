@@ -21,6 +21,7 @@ class UserRepository(context: Context) {
     private val authRepository = FirebaseAuthRepository()
     private val identityRepository = ProfileIdentityRepository(context)
     private val preferencesRepository = PreferencesRepository(context)
+    private val deletionRecoveryStore = AccountDeletionRecoveryStore(appContext)
     private val ioScope = CoroutineScope(Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -94,14 +95,37 @@ class UserRepository(context: Context) {
             return
         }
 
+        val priorRecoveryState = deletionRecoveryStore.get(uid)
+        if (priorRecoveryState == AccountDeletionRecoveryState.CONFIRMED) {
+            ioScope.launch { resumePendingAccountDeletion() }
+            onResult(Result.failure(Exception("Penghapusan akun sudah dikonfirmasi dan sedang dipulihkan.")))
+            return
+        }
+
+        try {
+            if (priorRecoveryState != AccountDeletionRecoveryState.IN_FLIGHT) {
+                deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.PREPARING)
+            }
+        } catch (e: Exception) {
+            onResult(Result.failure(e))
+            return
+        }
+
         SyncScheduler.cancelSyncForAccount(appContext, uid)
 
         authRepository.reauthenticateAndDeleteAccount(
             password = password,
-            signOutOnSuccess = false
+            signOutOnSuccess = false,
+            onRequestDispatched = {
+                deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.IN_FLIGHT)
+            }
         ) { result ->
             if (result.isFailure) {
-                if (shouldRestoreSyncOnDeletionFailure(result.exceptionOrNull())) {
+                if (
+                    priorRecoveryState != AccountDeletionRecoveryState.IN_FLIGHT &&
+                    shouldRestoreSyncOnDeletionFailure(result.exceptionOrNull())
+                ) {
+                    deletionRecoveryStore.clear(uid)
                     SyncScheduler.restoreSyncAfterAbortedDeletion(appContext, uid)
                 }
                 // On AMBIGUOUS / unknown failures, keep deletion guard active for safety.
@@ -109,9 +133,11 @@ class UserRepository(context: Context) {
                 return@reauthenticateAndDeleteAccount
             }
 
+            deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.CONFIRMED)
             ioScope.launch {
                 val cleanupError = try {
                     deleteLocalAccountData(uid)
+                    deletionRecoveryStore.clear(uid)
                     null
                 } catch (e: Exception) {
                     e
@@ -165,8 +191,53 @@ class UserRepository(context: Context) {
             }
     }
 
+    suspend fun resumePendingAccountDeletion() {
+        retryPendingLocalDeletionCleanup()
+        deletionRecoveryStore.pending().forEach { (uid, state) ->
+            when (state) {
+                AccountDeletionRecoveryState.PREPARING -> {
+                    deletionRecoveryStore.clear(uid)
+                    SyncScheduler.clearDeletionInProgress(appContext, uid)
+                    scheduleSyncForAuthenticatedAccount(uid)
+                }
+                AccountDeletionRecoveryState.CONFIRMED -> {
+                    try {
+                        deleteLocalAccountData(uid)
+                        deletionRecoveryStore.clear(uid)
+                    } finally {
+                        if (authRepository.currentUser?.uid == uid) authRepository.signOut()
+                    }
+                }
+                AccountDeletionRecoveryState.IN_FLIGHT -> {
+                    if (authRepository.currentUser?.uid == uid) {
+                        authRepository.retryAccountDeletion(uid) { result ->
+                            if (result.isSuccess) {
+                                ioScope.launch {
+                                    deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.CONFIRMED)
+                                    try {
+                                        deleteLocalAccountData(uid)
+                                        deletionRecoveryStore.clear(uid)
+                                    } finally {
+                                        if (authRepository.currentUser?.uid == uid) authRepository.signOut()
+                                    }
+                                }
+                            }
+                            // Ambiguous or stale-auth failures retain the request and sync guard.
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun isDeletionInProgress(uid: String): Boolean =
         SyncScheduler.isDeletionInProgress(appContext, uid)
+
+    fun scheduleSyncForAuthenticatedAccount(uid: String) {
+        if (uid.isBlank() || authRepository.currentUser?.uid != uid) return
+        SyncScheduler.enqueuePeriodicSyncForUid(appContext, uid)
+        SyncScheduler.enqueueOneTimeSyncForUid(appContext, uid)
+    }
 
     val currentUser: FirebaseUser?
         get() = authRepository.currentUser

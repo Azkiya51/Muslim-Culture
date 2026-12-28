@@ -90,6 +90,7 @@ class FirebaseAuthRepository(
     fun reauthenticateAndDeleteAccount(
         password: String,
         signOutOnSuccess: Boolean = true,
+        onRequestDispatched: () -> Unit = {},
         onResult: (Result<Unit>) -> Unit
     ) {
         val user = firebaseAuth.currentUser
@@ -163,17 +164,11 @@ class FirebaseAuthRepository(
                     return@addOnCompleteListener
                 }
 
-                val projectId = firebaseAuth.app.options.projectId ?: "muslim-culture"
-                val endpoint = if (BuildConfig.USE_FUNCTIONS_EMULATOR) {
-                    "http://${BuildConfig.FUNCTIONS_EMULATOR_HOST}:${BuildConfig.FUNCTIONS_EMULATOR_PORT}/$projectId/us-central1/deleteAccount"
-                } else {
-                    "https://us-central1-$projectId.cloudfunctions.net/deleteAccount"
-                }
-
                 callDeleteAccountFunction(
-                    endpoint = endpoint,
+                    endpoint = deletionEndpoint(),
                     idToken = idToken,
-                    expectedUid = user.uid
+                    expectedUid = user.uid,
+                    onRequestDispatched = onRequestDispatched
                 ) { result ->
                     if (result.isSuccess && signOutOnSuccess) {
                         firebaseAuth.signOut()
@@ -186,15 +181,67 @@ class FirebaseAuthRepository(
         }
     }
 
+    /** Retries a persisted ambiguous deletion with the current cached token. */
+    fun retryAccountDeletion(
+        expectedUid: String,
+        onResult: (Result<Unit>) -> Unit
+    ) {
+        val user = firebaseAuth.currentUser
+        if (user == null || user.uid != expectedUid) {
+            onResult(Result.failure(AccountDeletionException(
+                AccountDeletionFailureStage.AMBIGUOUS,
+                "Sesi akun untuk rekonsiliasi penghapusan belum tersedia."
+            )))
+            return
+        }
+
+        user.getIdToken(false).addOnCompleteListener { tokenTask ->
+            if (!tokenTask.isSuccessful) {
+                onResult(Result.failure(AccountDeletionException(
+                    AccountDeletionFailureStage.AMBIGUOUS,
+                    tokenTask.exception?.localizedMessage
+                        ?: "Token sesi tidak tersedia untuk rekonsiliasi penghapusan."
+                )))
+                return@addOnCompleteListener
+            }
+            val idToken = tokenTask.result?.token
+            if (idToken.isNullOrBlank()) {
+                onResult(Result.failure(AccountDeletionException(
+                    AccountDeletionFailureStage.AMBIGUOUS,
+                    "Token sesi kosong untuk rekonsiliasi penghapusan."
+                )))
+                return@addOnCompleteListener
+            }
+            callDeleteAccountFunction(
+                endpoint = deletionEndpoint(),
+                idToken = idToken,
+                expectedUid = expectedUid
+            ) { result -> mainHandler.post { onResult(result) } }
+        }
+    }
+
+    private fun deletionEndpoint(): String {
+        val projectId = firebaseAuth.app.options.projectId ?: "muslim-culture"
+        return if (BuildConfig.USE_FUNCTIONS_EMULATOR) {
+            "http://${BuildConfig.FUNCTIONS_EMULATOR_HOST}:${BuildConfig.FUNCTIONS_EMULATOR_PORT}/$projectId/us-central1/deleteAccount"
+        } else {
+            "https://us-central1-$projectId.cloudfunctions.net/deleteAccount"
+        }
+    }
+
     private fun callDeleteAccountFunction(
         endpoint: String,
         idToken: String,
         expectedUid: String,
+        onRequestDispatched: () -> Unit = {},
         onComplete: (Result<Unit>) -> Unit
     ) {
         executor.execute {
             var connection: HttpURLConnection? = null
             try {
+                // Persist the in-flight phase before opening the request so a
+                // process death cannot lose knowledge of an accepted deletion.
+                onRequestDispatched()
                 val url = URL(endpoint)
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"

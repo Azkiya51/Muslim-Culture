@@ -487,12 +487,12 @@ class FirestoreSyncRepositoryTest {
         @JvmStatic
         fun configureFirebaseEmulators() {
             FirebaseAuth.getInstance().useEmulator(
-                "127.0.0.1",
+                "10.0.2.2",
                 9099
             )
 
             FirebaseFirestore.getInstance().useEmulator(
-                "127.0.0.1",
+                "10.0.2.2",
                 8080
             )
         }

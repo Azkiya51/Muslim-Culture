@@ -368,9 +368,11 @@ describe("deleteAccountDataAndAuth", () => {
             authUsers: env.authUsers,
             deletionLocks: env.deletionLocks
         });
+        const nowSeconds = 1_766_600_000;
         const result = await deleteAccountDataAndAuth({
             uid: "member-1",
-            skipAuthTimeCheck: true,
+            authTimeSeconds: nowSeconds - 900,
+            nowSeconds,
             firestore: retryEnv.firestore,
             auth: retryEnv.auth
         });

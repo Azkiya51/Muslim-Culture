@@ -233,12 +233,12 @@ fun MuslimCultureApp(
                                                 Column(horizontalAlignment = Alignment.End) {
                                                     TextButton(onClick = {
                                                         privacyContext.startActivity(
-                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/feature/mc-26-privacy-account-deletion/docs/PRIVACY_POLICY.md"))
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/8c6e95c/docs/PRIVACY_POLICY.md"))
                                                         )
                                                     }) { Text("Buka kebijakan privasi lengkap") }
                                                     TextButton(onClick = {
                                                         privacyContext.startActivity(
-                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/feature/mc-26-privacy-account-deletion/docs/account-deletion.html"))
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/8c6e95c/docs/account-deletion.html"))
                                                         )
                                                     }) { Text("Informasi penghapusan akun") }
                                                     TextButton(onClick = { showPrivacyDialog = false }) { Text("Tutup") }
@@ -257,7 +257,10 @@ fun MuslimCultureApp(
                                                     Text(
                                                         "Masukkan kata sandi Anda untuk memverifikasi kepemilikan. " +
                                                             "Tindakan ini akan menghapus akun Firebase dan data cloud Anda secara permanen. " +
-                                                            "Data ibadah lokal di perangkat tetap tersimpan."
+                                                            "Setelah server mengonfirmasi penghapusan, check-in, streak, dan preferensi " +
+                                                            "lokal milik UID ini ikut dibersihkan. Data guest dan akun lain tetap tersimpan. " +
+                                                            "Cache jadwal shalat dan lokasi perangkat dipertahankan untuk penggunaan offline. " +
+                                                            "Jika koneksi terputus, aplikasi akan mencoba memverifikasi ulang status penghapusan."
                                                     )
                                                     OutlinedTextField(
                                                         value = deletePassword,

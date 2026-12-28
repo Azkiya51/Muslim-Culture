@@ -84,10 +84,22 @@ object SyncScheduler {
      * re-authentication failure).
      */
     fun restoreSyncAfterAbortedDeletion(context: Context, uid: String) {
+        restoreSyncAfterAbortedDeletion(
+            context = context,
+            uid = uid,
+            activeUid = FirebaseAuth.getInstance().currentUser?.uid
+        )
+    }
+
+    internal fun restoreSyncAfterAbortedDeletion(
+        context: Context,
+        uid: String,
+        activeUid: String?
+    ) {
         clearDeletionInProgress(context, uid)
-        if (FirebaseAuth.getInstance().currentUser?.uid == uid) {
-            enqueuePeriodicSync(context)
-            enqueueOneTimeSync(context)
+        if (activeUid == uid) {
+            enqueuePeriodicSyncForUid(context, uid)
+            enqueueOneTimeSyncForUid(context, uid)
         }
     }
 
@@ -98,9 +110,11 @@ object SyncScheduler {
 
     fun enqueueOneTimeSync(context: Context) {
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-        if (currentUid != null && isDeletionInProgress(context, currentUid)) {
-            return
-        }
+        if (currentUid != null) enqueueOneTimeSyncForUid(context, currentUid)
+    }
+
+    internal fun enqueueOneTimeSyncForUid(context: Context, uid: String) {
+        if (uid.isBlank() || isDeletionInProgress(context, uid)) return
 
         val request = OneTimeWorkRequestBuilder<FirestoreSyncWorker>()
             .setConstraints(networkConstraints())
@@ -121,9 +135,11 @@ object SyncScheduler {
 
     fun enqueuePeriodicSync(context: Context) {
         val currentUid = FirebaseAuth.getInstance().currentUser?.uid
-        if (currentUid != null && isDeletionInProgress(context, currentUid)) {
-            return
-        }
+        if (currentUid != null) enqueuePeriodicSyncForUid(context, currentUid)
+    }
+
+    internal fun enqueuePeriodicSyncForUid(context: Context, uid: String) {
+        if (uid.isBlank() || isDeletionInProgress(context, uid)) return
 
         val request = PeriodicWorkRequestBuilder<FirestoreSyncWorker>(
             15,

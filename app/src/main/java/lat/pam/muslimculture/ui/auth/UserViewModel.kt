@@ -75,7 +75,10 @@ class UserViewModel(
                         )
                     }
 
+                    runCatching { userRepository.resumePendingAccountDeletion() }
+
                     if (user != null) {
+                        userRepository.scheduleSyncForAuthenticatedAccount(user.uid)
                         syncPendingData(
                             profileId = profileId,
                             expectedUid = user.uid
