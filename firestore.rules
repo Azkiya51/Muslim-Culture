@@ -103,29 +103,63 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 80;
     }
 
+    function validCircleDocument(data) {
+      return data.keys().hasOnly([
+          "name",
+          "ownerUid",
+          "createdAt",
+          "updatedAt"
+        ])
+        && data.name is string
+        && data.ownerUid is string
+        && (!("createdAt" in data) || data.createdAt is int || data.createdAt is timestamp)
+        && (!("updatedAt" in data) || data.updatedAt is int || data.updatedAt is timestamp);
+    }
+
+    // Member documents are visible to Circle participants, so reject documents
+    // that contain fields outside the small membership contract.
+    function validCircleMemberDocument(data) {
+      return data.keys().hasOnly([
+          "uid",
+          "name",
+          "displayName",
+          "role",
+          "status",
+          "joinedAt",
+          "createdAt"
+        ])
+        && data.uid is string
+        && data.role is string
+        && data.status is string
+        && (!("name" in data) || data.name is string)
+        && (!("displayName" in data) || data.displayName is string)
+        && (!("joinedAt" in data) || data.joinedAt is int || data.joinedAt is timestamp)
+        && (!("createdAt" in data) || data.createdAt is int || data.createdAt is timestamp);
+    }
+
     // ==========================================
     // VALIDASI PROGRES CIRCLE
     // ==========================================
 
-    function validCircleProgress() {
-      return request.resource.data.keys().hasOnly([
+    function validCircleProgress(data) {
+      return data.keys().hasOnly([
           "dailyOrangeStreak",
           "onTimeBlueStreak",
           "hasPrayedCurrentTime",
           "updatedAt"
         ])
-        && request.resource.data.keys().hasAll([
+        && data.keys().hasAll([
           "dailyOrangeStreak",
           "onTimeBlueStreak",
           "hasPrayedCurrentTime",
           "updatedAt"
         ])
-        && request.resource.data.dailyOrangeStreak is int
-        && request.resource.data.dailyOrangeStreak >= 0
-        && request.resource.data.onTimeBlueStreak is int
-        && request.resource.data.onTimeBlueStreak >= 0
-        && request.resource.data.hasPrayedCurrentTime is bool
-        && request.resource.data.updatedAt is int;
+        && data.dailyOrangeStreak is int
+        && data.dailyOrangeStreak >= 0
+        && data.onTimeBlueStreak is int
+        && data.onTimeBlueStreak >= 0
+        && data.hasPrayedCurrentTime is bool
+        && data.updatedAt is int;
     }
 
     // ==========================================
@@ -183,8 +217,9 @@ service cloud.firestore {
     // ==========================================
 
     match /circles/{circleId} {
-      allow read: if isCircleOwner(circleId)
-        || isActiveCircleMember(circleId);
+      allow read: if validCircleDocument(resource.data)
+        && (isCircleOwner(circleId)
+          || isActiveCircleMember(circleId));
 
       allow create: if isAuthenticated()
         && isNotPendingDeletion(request.auth.uid)
@@ -199,9 +234,10 @@ service cloud.firestore {
       // Keanggotaan hanya dapat dikelola
       // oleh backend tepercaya.
       match /members/{memberUid} {
-        allow read: if isOwner(memberUid)
-          || isCircleOwner(circleId)
-          || isActiveCircleMember(circleId);
+        allow read: if validCircleMemberDocument(resource.data)
+          && (isOwner(memberUid)
+            || isCircleOwner(circleId)
+            || isActiveCircleMember(circleId));
 
         allow create, update, delete: if false;
       }
@@ -209,12 +245,13 @@ service cloud.firestore {
       // Progres hanya berisi ringkasan yang
       // boleh dibagikan kepada anggota Circle.
       match /progress/{uid} {
-        allow read: if isActiveCircleMember(circleId);
+        allow read: if isActiveCircleMember(circleId)
+          && validCircleProgress(resource.data);
 
         allow create, update: if isOwner(uid)
           && isActiveCircleMember(circleId)
           && isNotPendingDeletion(uid)
-          && validCircleProgress();
+          && validCircleProgress(request.resource.data);
 
         allow delete: if false;
       }
