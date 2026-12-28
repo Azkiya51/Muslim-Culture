@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 const PROJECT_ID = process.env.GCLOUD_PROJECT || "muslim-culture-emu-test";
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || "127.0.0.1:9099";
@@ -55,7 +56,11 @@ async function firestoreGet(path) {
     return res.json();
 }
 
-async function callDeleteAccount(idToken) {
+async function callDeleteAccount(
+    idToken,
+    requestId = randomUUID(),
+    recoveryToken = randomBytes(32).toString("base64url")
+) {
     const headers = { "Content-Type": "application/json" };
     if (idToken) {
         headers.Authorization = `Bearer ${idToken}`;
@@ -63,10 +68,24 @@ async function callDeleteAccount(idToken) {
     const res = await fetch(`${FUNCTIONS_BASE}/deleteAccount`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ data: {} })
+        body: JSON.stringify({
+            data: {
+                requestId,
+                recoveryToken
+            }
+        })
     });
     const body = await res.json();
-    return { status: res.status, body };
+    return { status: res.status, body, requestId, recoveryToken };
+}
+
+async function verifyDeletionRecovery(requestId, recoveryToken) {
+    const res = await fetch(`${FUNCTIONS_BASE}/verifyDeletionRecovery`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId, recoveryToken })
+    });
+    return { status: res.status, body: await res.json() };
 }
 
 describe("deleteAccount callable E2E (Firebase Emulator)", () => {
@@ -197,17 +216,36 @@ describe("deleteAccount callable E2E (Firebase Emulator)", () => {
 
     test("resumes pending_auth idempotently while its previous lease is still active", async () => {
         const pending = await createAuthUser("pending-lease-e2e@example.com", "secret123");
+        const requestId = randomUUID();
+        const recoveryToken = randomBytes(32).toString("base64url");
+        const recoveryTokenHash = createHash("sha256").update(recoveryToken).digest("hex");
         await firestoreSet(`deletionLocks/${pending.uid}`, {
             uid: { stringValue: pending.uid },
             status: { stringValue: "pending_auth" },
             attemptId: { stringValue: "still-running" },
+            requestId: { stringValue: requestId },
+            recoveryTokenHash: { stringValue: recoveryTokenHash },
             leaseExpiresAt: { integerValue: String(Date.now() + 60_000) }
         });
 
-        const res = await callDeleteAccount(pending.idToken);
+        // A retry must use the same opaque credentials as the original request.
+        const res = await callDeleteAccount(pending.idToken, requestId, recoveryToken);
         assert.equal(res.status, 200, JSON.stringify(res.body));
         assert.equal(res.body?.result?.success, true);
         assert.equal((await firestoreGet(`deletionLocks/${pending.uid}`))?.fields?.status?.stringValue, "completed");
+
+        assert.deepEqual(
+            await verifyDeletionRecovery(requestId, recoveryToken),
+            { status: 200, body: { status: "completed" } }
+        );
+        assert.deepEqual(
+            await verifyDeletionRecovery(requestId, `${recoveryToken}-wrong`),
+            { status: 200, body: { status: "unknown" } }
+        );
+        assert.deepEqual(
+            await verifyDeletionRecovery(randomUUID(), recoveryToken),
+            { status: 200, body: { status: "unknown" } }
+        );
     });
 
     test("recovers an expired pending_auth lease and completes Auth deletion", async () => {
