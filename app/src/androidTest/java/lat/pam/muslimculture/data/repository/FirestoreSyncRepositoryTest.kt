@@ -1,6 +1,7 @@
 
 package lat.pam.muslimculture.data.repository
 
+import lat.pam.muslimculture.BuildConfig
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -487,12 +488,12 @@ class FirestoreSyncRepositoryTest {
         @JvmStatic
         fun configureFirebaseEmulators() {
             FirebaseAuth.getInstance().useEmulator(
-                "10.0.2.2",
+                BuildConfig.FUNCTIONS_EMULATOR_HOST,
                 9099
             )
 
             FirebaseFirestore.getInstance().useEmulator(
-                "10.0.2.2",
+                BuildConfig.FUNCTIONS_EMULATOR_HOST,
                 8080
             )
         }

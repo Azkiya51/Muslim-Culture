@@ -1,10 +1,13 @@
 package lat.pam.muslimculture.security
 
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import lat.pam.muslimculture.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -47,6 +50,21 @@ class SensitiveDataBackupTest {
             "Application must not allow automatic backup",
             0,
             backupAllowed
+        )
+    }
+
+    @Test
+    fun backgroundLocationPermissionIsNotRequested() {
+        val packageInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.GET_PERMISSIONS
+        )
+
+        assertFalse(
+            "App must not request background location",
+            packageInfo.requestedPermissions.orEmpty().contains(
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            )
         )
     }
 
