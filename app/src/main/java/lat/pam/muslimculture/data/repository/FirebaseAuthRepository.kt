@@ -89,6 +89,8 @@ class FirebaseAuthRepository(
      */
     fun reauthenticateAndDeleteAccount(
         password: String,
+        requestId: String,
+        recoveryToken: String,
         signOutOnSuccess: Boolean = true,
         onRequestDispatched: () -> Unit = {},
         onResult: (Result<Unit>) -> Unit
@@ -168,6 +170,8 @@ class FirebaseAuthRepository(
                     endpoint = deletionEndpoint(),
                     idToken = idToken,
                     expectedUid = user.uid,
+                    requestId = requestId,
+                    recoveryToken = recoveryToken,
                     onRequestDispatched = onRequestDispatched
                 ) { result ->
                     if (result.isSuccess && signOutOnSuccess) {
@@ -184,6 +188,8 @@ class FirebaseAuthRepository(
     /** Retries a persisted ambiguous deletion with the current cached token. */
     fun retryAccountDeletion(
         expectedUid: String,
+        requestId: String,
+        recoveryToken: String,
         onResult: (Result<Unit>) -> Unit
     ) {
         val user = firebaseAuth.currentUser
@@ -215,17 +221,60 @@ class FirebaseAuthRepository(
             callDeleteAccountFunction(
                 endpoint = deletionEndpoint(),
                 idToken = idToken,
-                expectedUid = expectedUid
+                expectedUid = expectedUid,
+                requestId = requestId,
+                recoveryToken = recoveryToken
             ) { result -> mainHandler.post { onResult(result) } }
         }
     }
 
+    /** Verifies an opaque deletion request without requiring a Firebase session. */
+    fun verifyAccountDeletion(
+        requestId: String,
+        recoveryToken: String,
+        onResult: (Result<Boolean>) -> Unit
+    ) {
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(functionEndpoint("verifyDeletionRecovery"))
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 15_000
+                    readTimeout = 15_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                }
+                val request = JSONObject()
+                    .put("requestId", requestId)
+                    .put("recoveryToken", recoveryToken)
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(request.toString()) }
+                val code = connection.responseCode
+                val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    onResult(Result.failure(Exception("Verifikasi status penghapusan gagal (HTTP $code).")))
+                } else {
+                    onResult(Result.success(JSONObject(body).optString("status") == "completed"))
+                }
+            } catch (e: Exception) {
+                onResult(Result.failure(e))
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
     private fun deletionEndpoint(): String {
+        return functionEndpoint("deleteAccount")
+    }
+
+    private fun functionEndpoint(name: String): String {
         val projectId = firebaseAuth.app.options.projectId ?: "muslim-culture"
         return if (BuildConfig.USE_FUNCTIONS_EMULATOR) {
-            "http://${BuildConfig.FUNCTIONS_EMULATOR_HOST}:${BuildConfig.FUNCTIONS_EMULATOR_PORT}/$projectId/us-central1/deleteAccount"
+            "http://${BuildConfig.FUNCTIONS_EMULATOR_HOST}:${BuildConfig.FUNCTIONS_EMULATOR_PORT}/$projectId/us-central1/$name"
         } else {
-            "https://us-central1-$projectId.cloudfunctions.net/deleteAccount"
+            "https://us-central1-$projectId.cloudfunctions.net/$name"
         }
     }
 
@@ -233,6 +282,8 @@ class FirebaseAuthRepository(
         endpoint: String,
         idToken: String,
         expectedUid: String,
+        requestId: String,
+        recoveryToken: String,
         onRequestDispatched: () -> Unit = {},
         onComplete: (Result<Unit>) -> Unit
     ) {
@@ -253,7 +304,9 @@ class FirebaseAuthRepository(
                 }
 
                 OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
-                    writer.write("""{"data":{}}""")
+                    writer.write(JSONObject().put("data", JSONObject()
+                        .put("requestId", requestId)
+                        .put("recoveryToken", recoveryToken)).toString())
                     writer.flush()
                 }
 

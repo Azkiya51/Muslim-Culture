@@ -119,16 +119,25 @@ class AccountDeletionRecoveryFlowTest {
 
         // Model process death after the request was sent but before its response
         // was received. The recreated repository resumes from persisted IN_FLIGHT.
-        AccountDeletionRecoveryStore(context).set(uidA, AccountDeletionRecoveryState.IN_FLIGHT)
+        val recoveryStore = AccountDeletionRecoveryStore(context)
+        val recoveryRecord = recoveryStore.begin(uidA).copy(state = AccountDeletionRecoveryState.IN_FLIGHT)
+        recoveryStore.set(uidA, recoveryRecord)
         SyncScheduler.markDeletionInProgress(context, uidA)
         val ignoredResponseLatch = CountDownLatch(1)
         var ignoredResponseError: String? = null
-        FirebaseAuthRepository(auth).retryAccountDeletion(uidA) { result ->
+        FirebaseAuthRepository(auth).retryAccountDeletion(
+            uidA,
+            recoveryRecord.requestId,
+            recoveryRecord.recoveryToken
+        ) { result ->
             ignoredResponseError = result.exceptionOrNull()?.message
             ignoredResponseLatch.countDown()
         }
         assertTrue("Server deletion request should finish.", ignoredResponseLatch.await(30, TimeUnit.SECONDS))
         assertNull("Server deletion should succeed: $ignoredResponseError", ignoredResponseError)
+        // Simulate the server response being lost and Firebase session expiring
+        // before the application is opened again.
+        auth.signOut()
 
         // Leave the persisted state IN_FLIGHT as if the process lost the success
         // response, then have the recreated repository reconcile idempotently.
@@ -139,7 +148,10 @@ class AccountDeletionRecoveryFlowTest {
             SystemClock.sleep(250)
         }
 
-        assertNull("Akun A harus keluar setelah rekonsiliasi server sukses.", auth.currentUser)
+        while (SystemClock.elapsedRealtime() < deadline && checkIns.getAllByProfile(uidA).isNotEmpty()) {
+            SystemClock.sleep(250)
+        }
+        assertNull("Sesi harus tetap hilang setelah rekonsiliasi.", auth.currentUser)
         assertEquals(0, checkIns.getAllByProfile(uidA).size)
         assertNull(streaks.getState(uidA))
         assertFalse(preferences.getUdzurHistory(uidA).isActive)

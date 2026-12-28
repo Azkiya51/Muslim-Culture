@@ -4,7 +4,9 @@ const { describe, test } = require("node:test");
 const assert = require("node:assert/strict");
 const {
     validateRecentAuth,
-    deleteAccountDataAndAuth
+    deleteAccountDataAndAuth,
+    hashRecoveryToken,
+    verifyDeletionRecovery
 } = require("../deleteAccountCore");
 
 function createFakeEnvironment({
@@ -83,6 +85,13 @@ function createFakeEnvironment({
 
             if (name === "deletionLocks") {
                 return {
+                    where(field, op, value) {
+                        return { limit() { return { async get() {
+                            const matches = Object.values(deletionLocks)
+                                .filter((data) => field === "requestId" && op === "==" && data.requestId === value);
+                            return { empty: matches.length === 0, docs: matches.map((data) => ({ data: () => data })) };
+                        } }; } };
+                    },
                     doc(docId) {
                         return {
                             path: `deletionLocks/${docId}`,
@@ -485,5 +494,32 @@ describe("deleteAccountDataAndAuth", () => {
         assert.equal(result.authDeleted, true);
         assert.equal(env.deletionLocks["done-1"].status, "completed");
         assert.equal(env.deletionLocks["done-1"].attemptId, "first-attempt");
+    });
+
+    test("recovery proof verifies completion without UID or Firebase session", async () => {
+        const token = "a-secure-random-recovery-token-with-32-bytes";
+        const requestId = "40de229c-988d-4abd-9fd5-4e223519b726";
+        const env = createFakeEnvironment({
+            users: { "private-uid": { email: "private@example.test" } },
+            authUsers: new Set(["private-uid"])
+        });
+        await deleteAccountDataAndAuth({
+            uid: "private-uid",
+            authTimeSeconds: Math.floor(Date.now() / 1000),
+            requestId,
+            recoveryTokenHash: hashRecoveryToken(token),
+            firestore: env.firestore,
+            auth: env.auth
+        });
+
+        assert.deepEqual(await verifyDeletionRecovery({
+            firestore: env.firestore, requestId, recoveryToken: token
+        }), { status: "completed" });
+        assert.deepEqual(await verifyDeletionRecovery({
+            firestore: env.firestore, requestId, recoveryToken: `${token}-wrong`
+        }), { status: "unknown" });
+        assert.deepEqual(await verifyDeletionRecovery({
+            firestore: env.firestore, requestId: "9bdc229c-988d-4abd-9fd5-4e223519b726", recoveryToken: token
+        }), { status: "unknown" });
     });
 });

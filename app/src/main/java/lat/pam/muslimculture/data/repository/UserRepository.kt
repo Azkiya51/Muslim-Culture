@@ -95,16 +95,19 @@ class UserRepository(context: Context) {
             return
         }
 
-        val priorRecoveryState = deletionRecoveryStore.get(uid)
+        val priorRecoveryRecord = deletionRecoveryStore.getRecord(uid)
+        val priorRecoveryState = priorRecoveryRecord?.state
         if (priorRecoveryState == AccountDeletionRecoveryState.CONFIRMED) {
             ioScope.launch { resumePendingAccountDeletion() }
             onResult(Result.failure(Exception("Penghapusan akun sudah dikonfirmasi dan sedang dipulihkan.")))
             return
         }
 
-        try {
-            if (priorRecoveryState != AccountDeletionRecoveryState.IN_FLIGHT) {
-                deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.PREPARING)
+        val recoveryRecord = try {
+            if (priorRecoveryState == AccountDeletionRecoveryState.IN_FLIGHT) {
+                requireNotNull(priorRecoveryRecord)
+            } else {
+                deletionRecoveryStore.begin(uid)
             }
         } catch (e: Exception) {
             onResult(Result.failure(e))
@@ -115,9 +118,11 @@ class UserRepository(context: Context) {
 
         authRepository.reauthenticateAndDeleteAccount(
             password = password,
+            requestId = recoveryRecord.requestId,
+            recoveryToken = recoveryRecord.recoveryToken,
             signOutOnSuccess = false,
             onRequestDispatched = {
-                deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.IN_FLIGHT)
+                deletionRecoveryStore.set(uid, recoveryRecord.copy(state = AccountDeletionRecoveryState.IN_FLIGHT))
             }
         ) { result ->
             if (result.isFailure) {
@@ -209,23 +214,30 @@ class UserRepository(context: Context) {
                     }
                 }
                 AccountDeletionRecoveryState.IN_FLIGHT -> {
-                    if (authRepository.currentUser?.uid == uid) {
-                        authRepository.retryAccountDeletion(uid) { result ->
-                            if (result.isSuccess) {
-                                ioScope.launch {
-                                    deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.CONFIRMED)
-                                    try {
-                                        deleteLocalAccountData(uid)
-                                        deletionRecoveryStore.clear(uid)
-                                    } finally {
-                                        if (authRepository.currentUser?.uid == uid) authRepository.signOut()
-                                    }
-                                }
+                    val record = deletionRecoveryStore.getRecord(uid) ?: return@forEach
+                    authRepository.verifyAccountDeletion(record.requestId, record.recoveryToken) { verification ->
+                        if (verification.getOrNull() == true) {
+                            finishConfirmedDeletion(uid)
+                        } else if (authRepository.currentUser?.uid == uid) {
+                            authRepository.retryAccountDeletion(uid, record.requestId, record.recoveryToken) { result ->
+                                if (result.isSuccess) finishConfirmedDeletion(uid)
                             }
-                            // Ambiguous or stale-auth failures retain the request and sync guard.
                         }
+                        // Unknown, pending without a matching session, and network failures retain guard.
                     }
                 }
+            }
+        }
+    }
+
+    private fun finishConfirmedDeletion(uid: String) {
+        ioScope.launch {
+            deletionRecoveryStore.set(uid, AccountDeletionRecoveryState.CONFIRMED)
+            try {
+                deleteLocalAccountData(uid)
+                deletionRecoveryStore.clear(uid)
+            } finally {
+                if (authRepository.currentUser?.uid == uid) authRepository.signOut()
             }
         }
     }

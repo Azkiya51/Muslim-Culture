@@ -61,7 +61,9 @@ async function acquireDeletionLock(
     {
         nowMillis = Date.now(),
         leaseMs = DELETION_LOCK_LEASE_MS,
-        attemptId = crypto.randomUUID()
+        attemptId = crypto.randomUUID(),
+        requestId = crypto.randomUUID(),
+        recoveryTokenHash = null
     } = {}
 ) {
     const lockRef = firestore.collection("deletionLocks").doc(uid);
@@ -94,6 +96,8 @@ async function acquireDeletionLock(
                         uid,
                         status: "deleting",
                         attemptId,
+                        requestId: existingData.requestId || requestId,
+                        recoveryTokenHash: existingData.recoveryTokenHash || recoveryTokenHash,
                         startedAt: nowMillis,
                         leaseExpiresAt: nowMillis + leaseMs
                     }
@@ -110,6 +114,8 @@ async function acquireDeletionLock(
                         uid,
                         status: "pending_auth",
                         attemptId,
+                        requestId: existingData.requestId || requestId,
+                        recoveryTokenHash: existingData.recoveryTokenHash || recoveryTokenHash,
                         updatedAt: nowMillis,
                         leaseExpiresAt: nowMillis + leaseMs
                     }
@@ -124,6 +130,8 @@ async function acquireDeletionLock(
                 uid,
                 status: "deleting",
                 attemptId,
+                requestId,
+                recoveryTokenHash,
                 startedAt: nowMillis,
                 leaseExpiresAt: nowMillis + leaseMs
             }
@@ -244,7 +252,9 @@ async function deleteAccountDataAndAuth({
     attemptId = crypto.randomUUID(),
     firestore,
     auth,
-    skipAuthTimeCheck = false
+    skipAuthTimeCheck = false,
+    requestId = crypto.randomUUID(),
+    recoveryTokenHash = null
 }) {
     if (!uid || typeof uid !== "string" || uid.trim().length === 0) {
         const error = new Error("Permintaan tidak terautentikasi.");
@@ -277,10 +287,16 @@ async function deleteAccountDataAndAuth({
     const lock = await acquireDeletionLock(firestore, normalizedUid, {
         nowMillis,
         leaseMs,
-        attemptId
+        attemptId,
+        requestId,
+        recoveryTokenHash
     });
     const lockRef = lock.ref;
     const ownerAttemptId = lock.attemptId;
+    const ownedLockSnapshot = await lockRef.get();
+    const lockData = ownedLockSnapshot.exists ? ownedLockSnapshot.data() || {} : {};
+    const recoveryRequestId = lockData.requestId || requestId;
+    const recoveryHash = lockData.recoveryTokenHash || recoveryTokenHash;
 
     let deletedCirclesCount = 0;
 
@@ -325,6 +341,8 @@ async function deleteAccountDataAndAuth({
                 uid: normalizedUid,
                 status: "pending_auth",
                 attemptId: ownerAttemptId,
+                requestId: recoveryRequestId,
+                recoveryTokenHash: recoveryHash,
                 updatedAt: Date.now(),
                 leaseExpiresAt: Date.now() + leaseMs
             });
@@ -354,6 +372,8 @@ async function deleteAccountDataAndAuth({
                 uid: normalizedUid,
                 status: "completed",
                 attemptId: ownerAttemptId,
+                requestId: recoveryRequestId,
+                recoveryTokenHash: recoveryHash,
                 completedAt: Date.now()
             });
         }
@@ -378,6 +398,8 @@ async function deleteAccountDataAndAuth({
                         uid: normalizedUid,
                         status: "failed",
                         attemptId: ownerAttemptId,
+                        requestId: data.requestId || requestId,
+                        recoveryTokenHash: data.recoveryTokenHash || recoveryTokenHash,
                         updatedAt: Date.now()
                     });
                 }
@@ -389,6 +411,37 @@ async function deleteAccountDataAndAuth({
     }
 }
 
+function hashRecoveryToken(token) {
+    if (typeof token !== "string" || token.length < 32 || token.length > 256) {
+        const error = new Error("Token pemulihan tidak valid.");
+        error.code = "invalid-argument";
+        throw error;
+    }
+    return crypto.createHash("sha256").update(token, "utf8").digest("hex");
+}
+
+async function verifyDeletionRecovery({ firestore, requestId, recoveryToken }) {
+    if (typeof requestId !== "string" || !/^[0-9a-f-]{36}$/i.test(requestId)) {
+        return { status: "unknown" };
+    }
+    let tokenHash;
+    try {
+        tokenHash = hashRecoveryToken(recoveryToken);
+    } catch (_) {
+        return { status: "unknown" };
+    }
+    const matches = await firestore.collection("deletionLocks")
+        .where("requestId", "==", requestId).limit(1).get();
+    if (matches.empty) return { status: "unknown" };
+    const lock = matches.docs[0].data() || {};
+    const stored = lock.recoveryTokenHash;
+    if (typeof stored !== "string" || stored.length !== tokenHash.length ||
+        !crypto.timingSafeEqual(Buffer.from(stored), Buffer.from(tokenHash))) {
+        return { status: "unknown" };
+    }
+    return { status: lock.status === "completed" ? "completed" : "pending" };
+}
+
 module.exports = {
     MAX_REAUTH_AGE_SECONDS,
     DELETION_LOCK_LEASE_MS,
@@ -397,5 +450,7 @@ module.exports = {
     transitionLockIfOwner,
     renewLockLease,
     releaseLockIfOwner,
-    deleteAccountDataAndAuth
+    deleteAccountDataAndAuth,
+    hashRecoveryToken,
+    verifyDeletionRecovery
 };

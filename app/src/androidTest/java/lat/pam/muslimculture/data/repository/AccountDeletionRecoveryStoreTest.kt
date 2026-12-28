@@ -18,12 +18,14 @@ class AccountDeletionRecoveryStoreTest {
         val prefs = context.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         try {
             val firstProcess = AccountDeletionRecoveryStore(prefs)
-            firstProcess.set("uid-a", AccountDeletionRecoveryState.PREPARING)
+            val initial = firstProcess.begin("uid-a")
             firstProcess.set("uid-b", AccountDeletionRecoveryState.CONFIRMED)
 
             // A new repository instance models application process recreation.
             val afterRestart = AccountDeletionRecoveryStore(prefs)
             assertEquals(AccountDeletionRecoveryState.PREPARING, afterRestart.get("uid-a"))
+            assertEquals(initial.requestId, afterRestart.getRecord("uid-a")?.requestId)
+            assertEquals(initial.recoveryToken, afterRestart.getRecord("uid-a")?.recoveryToken)
             assertEquals(AccountDeletionRecoveryState.CONFIRMED, afterRestart.get("uid-b"))
 
             afterRestart.set("uid-a", AccountDeletionRecoveryState.IN_FLIGHT)
