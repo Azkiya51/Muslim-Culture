@@ -61,12 +61,12 @@ class MuslimCultureApplication : Application() {
         if (!isDebuggable) return
 
         FirebaseAuth.getInstance().useEmulator(
-            "127.0.0.1",
+            BuildConfig.FUNCTIONS_EMULATOR_HOST,
             9099
         )
 
         FirebaseFirestore.getInstance().useEmulator(
-            "127.0.0.1",
+            BuildConfig.FUNCTIONS_EMULATOR_HOST,
             8080
         )
     }

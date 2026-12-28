@@ -16,6 +16,12 @@ service cloud.firestore {
         && request.auth.uid == uid;
     }
 
+    function isNotPendingDeletion(uid) {
+      return !exists(
+        /databases/$(database)/documents/deletionLocks/$(uid)
+      );
+    }
+
     function isActiveCircleMember(circleId) {
       return isAuthenticated()
         && exists(
@@ -123,6 +129,14 @@ service cloud.firestore {
     }
 
     // ==========================================
+    // DELETION LOCK (SERVER / ADMIN SDK ONLY)
+    // ==========================================
+
+    match /deletionLocks/{uid} {
+      allow read, write: if false;
+    }
+
+    // ==========================================
     // USER PROFILE
     // ==========================================
 
@@ -130,28 +144,37 @@ service cloud.firestore {
       allow read: if isOwner(uid);
 
       allow create: if isOwner(uid)
+        && isNotPendingDeletion(uid)
         && validProfileCreate();
 
       allow update: if isOwner(uid)
+        && isNotPendingDeletion(uid)
         && validProfileUpdate();
 
       allow delete: if false;
 
       // Check-in pribadi
       match /prayerCheckIns/{checkInId} {
-        allow read, create, update: if isOwner(uid);
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isNotPendingDeletion(uid);
         allow delete: if false;
       }
 
       // Streak pribadi
       match /streak/{streakId} {
-        allow read, create, update: if isOwner(uid);
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isNotPendingDeletion(uid);
         allow delete: if false;
       }
 
       // Token perangkat FCM
       match /devices/{deviceId} {
-        allow read, create, update, delete: if isOwner(uid);
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && isNotPendingDeletion(uid);
+        allow delete: if isOwner(uid);
       }
     }
 
@@ -164,9 +187,11 @@ service cloud.firestore {
         || isActiveCircleMember(circleId);
 
       allow create: if isAuthenticated()
+        && isNotPendingDeletion(request.auth.uid)
         && validCircleCreate();
 
       allow update: if isCircleOwner(circleId)
+        && isNotPendingDeletion(request.auth.uid)
         && validCircleUpdate();
 
       allow delete: if isCircleOwner(circleId);
@@ -188,6 +213,7 @@ service cloud.firestore {
 
         allow create, update: if isOwner(uid)
           && isActiveCircleMember(circleId)
+          && isNotPendingDeletion(uid)
           && validCircleProgress();
 
         allow delete: if false;
