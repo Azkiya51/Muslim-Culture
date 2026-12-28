@@ -16,14 +16,15 @@ Kami hanya mengakses data yang diperlukan agar fitur aplikasi berfungsi:
    - Alamat email, nama tampilan (*display name*), dan pengenal akun (Firebase UID).
    - Anda tetap dapat menggunakan fitur jadwal shalat dan pencatatan ibadah lokal tanpa membuat akun (*guest mode*).
 2. **Data Ibadah:**
-   - Riwayat check-in shalat (Subuh, Dzuhur, Ashar, Maghrib, Isya), tanggal lokal, waktu check-in, zona waktu, serta status *streak* (Api Oranye, Api Biru), Mode Udzur, dan Mode Safar.
-   - Data disimpan secara lokal di perangkat Anda. Jika Anda masuk dengan akun, data dapat disinkronkan ke Cloud Firestore agar tersedia di akun Anda.
+   - Riwayat check-in shalat (Subuh, Dzuhur, Ashar, Maghrib, Isya), tanggal lokal, waktu check-in, zona waktu, check-in jama, dan status streak (Api Oranye/Api Biru). Data ini dapat mengungkap keyakinan agama dan aktivitas ibadah.
+   - Check-in dan streak disimpan di Room dan disinkronkan ke Cloud Firestore saat login/online. Mode Udzur, riwayat waktunya, dan Mode Safar disimpan lokal di DataStore; implementasi Alpha tidak mengirimkannya ke Firestore.
 3. **Data Lokasi:**
    - Koordinat lokasi (melalui GPS atau input lokasi manual) **hanya digunakan secara lokal** di perangkat untuk menghitung jadwal waktu shalat.
    - **Koordinat GPS presisi Anda tidak pernah dikirim ke server Circle atau dibagikan kepada anggota lain.**
 4. **Preferensi & Token Perangkat:**
    - Pengaturan alarm/notifikasi shalat disimpan secara lokal.
-   - Jika fitur notifikasi push diaktifkan, token perangkat (FCM) disimpan di bawah akun Anda untuk pengiriman pengingat.
+   - Jika token perangkat FCM disimpan, token berada di `/users/{uid}/devices/{deviceId}` untuk notifikasi.
+   - Jadwal shalat lokal menyimpan waktu, tanggal, zona waktu, profileId, dan locationKey turunan sebagai cache offline. Jadwal tidak dikirim ke Firestore dan dipertahankan setelah penghapusan akun agar aplikasi tetap berfungsi offline.
 
 ## 3. Penyimpanan & Keamanan Data
 
@@ -38,11 +39,11 @@ Kami **tidak menjual** atau menyewakan data pribadi Anda. Aplikasi menggunakan l
 
 ## 5. Retensi & Penghapusan Data
 
-- **Data lokal** tetap berada di perangkat hingga Anda menghapus data aplikasi atau menghapus aplikasi.
+- **Data lokal** tetap berada di perangkat hingga Anda menghapusnya atau menghapus aplikasi. Setelah penghapusan server berhasil, check-in, streak, dan seluruh key DataStore berprefix UID target dibersihkan. Jadwal shalat lokal, data guest, dan data UID lain dipertahankan.
 - **Data akun cloud** disimpan selama akun Anda aktif.
 - Anda dapat meminta **penghapusan akun dan data terkait** melalui dua jalur:
   1. **Dari dalam aplikasi (sudah tersedia):** Buka **Pengaturan → Hapus akun**, lalu konfirmasi kata sandi untuk memverifikasi kepemilikan akun.
-  2. **Dari luar aplikasi (belum tersedia — BLOCKER sebelum rilis Google Play):** Jalur permintaan penghapusan akun eksternal yang privat belum tersedia. **Jangan** mengirimkan alamat email, kata sandi, UID, atau data pribadi melalui GitHub Issues atau forum publik. Kontak privat resmi harus disediakan sebelum publikasi di Google Play.
+  2. **Dari luar aplikasi (belum tersedia — BLOCKER sebelum rilis Google Play):** Tim belum menetapkan email/formulir privat resmi. Jangan kirim kata sandi, UID, atau data pribadi melalui GitHub Issues atau forum publik.
 
 Detail lengkap prosedur dan catatan retensi dapat dilihat pada [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
 
@@ -52,4 +53,6 @@ Jika Anda memiliki pertanyaan terkait privasi atau ingin mengajukan permintaan d
 
 - **Penanggung Jawab Privasi:** Tim Muslim Culture — PIC D (Arham / `@ArhamMahasin`)
 - **Repositori Resmi:** https://github.com/Azkiya51/Muslim-Culture
-- **Kontak Privat Permintaan Data / Penghapusan Akun:** Belum tersedia (harus dipublikasikan sebelum rilis Google Play)
+- **Kontak Privat Permintaan Data / Penghapusan Akun:** Belum ditetapkan oleh tim; permintaan eksternal belum tersedia.
+
+Deletion lock `/deletionLocks/{uid}` dengan status `completed` dipertahankan permanen tanpa akses client. Tombstone ini tidak berisi riwayat ibadah; retensi UID/status diperlukan untuk menolak penulisan ulang dari token atau worker lama setelah data akun dihapus.

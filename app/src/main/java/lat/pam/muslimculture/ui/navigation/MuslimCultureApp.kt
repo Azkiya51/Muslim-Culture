@@ -4,6 +4,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Box
 
 import android.content.res.Configuration
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -219,15 +221,27 @@ fun MuslimCultureApp(
                                                         "dengan backup otomatis Android dinonaktifkan.\n\n" +
                                                         "Koordinat GPS hanya dipakai lokal untuk menghitung jadwal shalat " +
                                                         "dan tidak pernah dibagikan ke anggota Circle.\n\n" +
-                                                        "Jika Anda masuk dengan akun, data check-in dan streak disinkronkan " +
-                                                        "ke Cloud Firestore secara terisolasi per akun. Anda dapat meminta " +
+                                                        "Mode Udzur dan Safar disimpan lokal, tidak dikirim ke Firestore. " +
+                                                        "Jika Anda masuk, check-in dan streak disinkronkan secara terisolasi. " +
+                                                        "Kontak privat penghapusan eksternal belum ditetapkan. Anda dapat meminta " +
                                                         "penghapusan akun melalui menu Pengaturan → Hapus akun atau " +
                                                         "melalui dokumen Kebijakan Privasi & Penghapusan Akun."
                                                 )
                                             },
                                             confirmButton = {
-                                                TextButton(onClick = { showPrivacyDialog = false }) {
-                                                    Text("Tutup")
+                                                val privacyContext = LocalContext.current
+                                                Column(horizontalAlignment = Alignment.End) {
+                                                    TextButton(onClick = {
+                                                        privacyContext.startActivity(
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/feature/mc-26-privacy-account-deletion/docs/PRIVACY_POLICY.md"))
+                                                        )
+                                                    }) { Text("Buka kebijakan privasi lengkap") }
+                                                    TextButton(onClick = {
+                                                        privacyContext.startActivity(
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/feature/mc-26-privacy-account-deletion/docs/account-deletion.html"))
+                                                        )
+                                                    }) { Text("Informasi penghapusan akun") }
+                                                    TextButton(onClick = { showPrivacyDialog = false }) { Text("Tutup") }
                                                 }
                                             }
                                         )

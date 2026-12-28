@@ -1,6 +1,9 @@
 "use strict";
 
+const crypto = require("node:crypto");
+
 const MAX_REAUTH_AGE_SECONDS = 300; // 5 minutes
+const DELETION_LOCK_LEASE_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
  * Validates that the verified Firebase ID token's `auth_time` claim represents
@@ -46,67 +49,187 @@ function validateRecentAuth(
  * Acquires an atomic deletion lock / tombstone at /deletionLocks/{uid}.
  *
  * Status lifecycle:
- * - deleting:     Lock acquired, checking Circle ownership & deleting Firestore data.
- * - failed:       Firestore deletion failed before Auth deletion; safe to retry from start.
- * - pending_auth: Firestore data deleted, about to delete (or retrying) Firebase Auth.
- * - completed:    Tombstone kept permanently to block any stale client/worker writes.
+ * - deleting:     Lock acquired with `attemptId` & `leaseExpiresAt`.
+ *                 Can only be reclaimed after `leaseExpiresAt <= nowMillis`.
+ * - failed:       Firestore deletion failed before Auth deletion; safe to retry.
+ * - pending_auth: Firestore data deleted; about to delete (or retrying) Firebase Auth.
+ * - completed:    Permanent tombstone; NEVER reclaimed or deleted.
  */
-async function acquireDeletionLock(firestore, uid, nowMillis = Date.now()) {
+async function acquireDeletionLock(
+    firestore,
+    uid,
+    {
+        nowMillis = Date.now(),
+        leaseMs = DELETION_LOCK_LEASE_MS,
+        attemptId = crypto.randomUUID()
+    } = {}
+) {
     const lockRef = firestore.collection("deletionLocks").doc(uid);
 
-    if (typeof firestore.runTransaction === "function") {
-        return firestore.runTransaction(async (tx) => {
-            const snap = await tx.get(lockRef);
-            if (snap.exists) {
-                const data = snap.data() || {};
-                if (data.status === "deleting") {
+    const evaluateAndClaim = (existingData) => {
+        if (existingData) {
+            if (existingData.status === "completed") {
+                return { status: "completed", attemptId: existingData.attemptId || attemptId };
+            }
+            if (existingData.status === "deleting") {
+                const startedAt = Number(existingData.startedAt || 0);
+                const leaseExpiresAt = Number(
+                    existingData.leaseExpiresAt ||
+                        (startedAt > 0 ? startedAt + leaseMs : 0)
+                );
+                // Legacy locks have startedAt but no explicit lease. Recover
+                // them after one lease interval; malformed locks stay blocked.
+                if (leaseExpiresAt <= 0 || leaseExpiresAt > nowMillis) {
                     const err = new Error(
                         "Proses penghapusan akun sedang berjalan. Silakan tunggu beberapa saat."
                     );
                     err.code = "aborted";
                     throw err;
                 }
-                if (data.status === "completed") {
-                    return { ref: lockRef, status: "completed" };
-                }
-                if (data.status === "pending_auth") {
-                    return { ref: lockRef, status: "pending_auth" };
-                }
+                // Lease expired: reclaim atomically with new attemptId.
+                return {
+                    status: "deleting",
+                    attemptId,
+                    write: {
+                        uid,
+                        status: "deleting",
+                        attemptId,
+                        startedAt: nowMillis,
+                        leaseExpiresAt: nowMillis + leaseMs
+                    }
+                };
             }
+            if (existingData.status === "pending_auth") {
+                // Firestore cleanup is already complete. Auth deletion is
+                // idempotent (user-not-found counts as success), so a retry
+                // can safely take ownership immediately after a response loss.
+                return {
+                    status: "pending_auth", // resume after Firestore cleanup
+                    attemptId,
+                    write: {
+                        uid,
+                        status: "pending_auth",
+                        attemptId,
+                        updatedAt: nowMillis,
+                        leaseExpiresAt: nowMillis + leaseMs
+                    }
+                };
+            }
+        }
 
-            tx.set(lockRef, {
+        return {
+            status: "deleting",
+            attemptId,
+            write: {
                 uid,
                 status: "deleting",
-                startedAt: nowMillis
-            });
-            return { ref: lockRef, status: "deleting" };
+                attemptId,
+                startedAt: nowMillis,
+                leaseExpiresAt: nowMillis + leaseMs
+            }
+        };
+    };
+
+    if (typeof firestore.runTransaction === "function") {
+        return firestore.runTransaction(async (tx) => {
+            const snap = await tx.get(lockRef);
+            const decision = evaluateAndClaim(snap.exists ? snap.data() || {} : null);
+            if (decision.write) {
+                tx.set(lockRef, decision.write);
+            }
+            return { ref: lockRef, status: decision.status, attemptId: decision.attemptId };
         });
     }
 
-    // Fallback for lightweight unit-test doubles without runTransaction.
     const snap = await lockRef.get();
-    if (snap && snap.exists) {
-        const data = snap.data() || {};
-        if (data.status === "deleting") {
-            const err = new Error(
-                "Proses penghapusan akun sedang berjalan. Silakan tunggu beberapa saat."
-            );
+    const decision = evaluateAndClaim(snap && snap.exists ? snap.data() || {} : null);
+    if (decision.write) {
+        await lockRef.set(decision.write);
+    }
+    return { ref: lockRef, status: decision.status, attemptId: decision.attemptId };
+}
+
+/**
+ * Transitions the deletion lock ONLY if the caller still owns `attemptId`
+ * and the lock has not already reached `completed`.
+ */
+async function transitionLockIfOwner(firestore, lockRef, attemptId, nextData) {
+    const apply = (current) => {
+        if (!current) return false;
+        if (current.status === "completed") return false;
+        if (current.attemptId && current.attemptId !== attemptId) {
+            const err = new Error("Deletion lock sudah diambil alih oleh percobaan lain.");
             err.code = "aborted";
             throw err;
         }
-        if (data.status === "completed") {
-            return { ref: lockRef, status: "completed" };
-        }
-        if (data.status === "pending_auth") {
-            return { ref: lockRef, status: "pending_auth" };
-        }
+        return true;
+    };
+
+    if (typeof firestore.runTransaction === "function") {
+        return firestore.runTransaction(async (tx) => {
+            const snap = await tx.get(lockRef);
+            const shouldWrite = apply(snap.exists ? snap.data() || {} : null);
+            if (shouldWrite) {
+                tx.set(lockRef, nextData);
+            }
+            return shouldWrite;
+        });
     }
-    await lockRef.set({
-        uid,
-        status: "deleting",
-        startedAt: nowMillis
-    });
-    return { ref: lockRef, status: "deleting" };
+
+    const snap = await lockRef.get();
+    const shouldWrite = apply(snap && snap.exists ? snap.data() || {} : null);
+    if (shouldWrite) {
+        await lockRef.set(nextData);
+    }
+    return shouldWrite;
+}
+
+async function renewLockLease(firestore, lockRef, attemptId, nowMillis, leaseMs) {
+    if (typeof firestore.runTransaction === "function") {
+        return firestore.runTransaction(async (tx) => {
+            const snap = await tx.get(lockRef);
+            const current = snap.exists ? snap.data() || {} : null;
+            if (!current || current.status !== "deleting" || current.attemptId !== attemptId) {
+                const err = new Error("Deletion lease tidak lagi dimiliki oleh proses ini.");
+                err.code = "aborted";
+                throw err;
+            }
+            tx.set(lockRef, { ...current, leaseExpiresAt: nowMillis + leaseMs });
+        });
+    }
+    const snap = await lockRef.get();
+    const current = snap && snap.exists ? snap.data() || {} : null;
+    if (!current || current.status !== "deleting" || current.attemptId !== attemptId) {
+        const err = new Error("Deletion lease tidak lagi dimiliki oleh proses ini.");
+        err.code = "aborted";
+        throw err;
+    }
+    await lockRef.set({ ...current, leaseExpiresAt: nowMillis + leaseMs });
+}
+
+/**
+ * Releases the deletion lock (used ONLY for Circle-owner FAILED_PRECONDITION)
+ * if and only if the caller still owns `attemptId`.
+ */
+async function releaseLockIfOwner(firestore, lockRef, attemptId) {
+    const canDelete = (current) =>
+        current &&
+        current.status === "deleting" &&
+        (!current.attemptId || current.attemptId === attemptId);
+
+    if (typeof firestore.runTransaction === "function") {
+        return firestore.runTransaction(async (tx) => {
+            const snap = await tx.get(lockRef);
+            if (canDelete(snap.exists ? snap.data() || {} : null)) {
+                tx.delete(lockRef);
+            }
+        });
+    }
+
+    const snap = await lockRef.get();
+    if (canDelete(snap && snap.exists ? snap.data() || {} : null)) {
+        await lockRef.delete();
+    }
 }
 
 /**
@@ -116,6 +239,9 @@ async function deleteAccountDataAndAuth({
     uid,
     authTimeSeconds,
     nowSeconds = Math.floor(Date.now() / 1000),
+    nowMillis = Date.now(),
+    leaseMs = DELETION_LOCK_LEASE_MS,
+    attemptId = crypto.randomUUID(),
     firestore,
     auth,
     skipAuthTimeCheck = false
@@ -134,8 +260,13 @@ async function deleteAccountDataAndAuth({
 
     // 1. Atomically acquire deletion lock FIRST so Rules block any new Circle
     //    creation/update or user write before we inspect Circle ownership.
-    const lock = await acquireDeletionLock(firestore, normalizedUid);
+    const lock = await acquireDeletionLock(firestore, normalizedUid, {
+        nowMillis,
+        leaseMs,
+        attemptId
+    });
     const lockRef = lock.ref;
+    const ownerAttemptId = lock.attemptId;
 
     let deletedCirclesCount = 0;
 
@@ -149,8 +280,8 @@ async function deleteAccountDataAndAuth({
                 .get();
 
             if (!ownedCirclesSnap.empty) {
-                // Release lock so the user can transfer/delete their Circle and retry later.
-                await lockRef.delete();
+                // Release lock only if we still own it, so the user can retry later.
+                await releaseLockIfOwner(firestore, lockRef, ownerAttemptId);
                 const error = new Error(
                     "Akun masih menjadi pemilik Circle. Hapus atau alihkan kepemilikan Circle terlebih dahulu sebelum menghapus akun."
                 );
@@ -161,6 +292,7 @@ async function deleteAccountDataAndAuth({
             // 3. Remove user's membership and progress docs from Circles they joined.
             const circlesSnap = await firestore.collection("circles").get();
             for (const circleDoc of circlesSnap.docs) {
+                await renewLockLease(firestore, lockRef, ownerAttemptId, Date.now(), leaseMs);
                 const memberRef = circleDoc.ref.collection("members").doc(normalizedUid);
                 const progressRef = circleDoc.ref.collection("progress").doc(normalizedUid);
                 await memberRef.delete();
@@ -172,16 +304,20 @@ async function deleteAccountDataAndAuth({
             const userRef = firestore.collection("users").doc(normalizedUid);
             await firestore.recursiveDelete(userRef);
 
-            // 5. Transition lock to pending_auth before deleting Firebase Auth user.
-            await lockRef.set({
+            await renewLockLease(firestore, lockRef, ownerAttemptId, Date.now(), leaseMs);
+
+            // 5. Transition lock to pending_auth ONLY if we still own this attemptId.
+            await transitionLockIfOwner(firestore, lockRef, ownerAttemptId, {
                 uid: normalizedUid,
                 status: "pending_auth",
-                updatedAt: Date.now()
+                attemptId: ownerAttemptId,
+                updatedAt: Date.now(),
+                leaseExpiresAt: Date.now() + leaseMs
             });
         }
 
         // 6. Delete Firebase Auth account ONLY after Firestore deletion succeeds.
-        //    If lock was already "pending_auth" or "completed", this step is idempotent.
+        //    Idempotent when lock is already "completed" or Auth user is not found.
         let authDeleted = false;
         if (lock.status === "completed") {
             authDeleted = true;
@@ -198,13 +334,15 @@ async function deleteAccountDataAndAuth({
             }
         }
 
-        // 7. Mark deletion lock as completed tombstone (never deleted).
-        //    If this write fails, the lock stays in "pending_auth" and still blocks writes.
-        await lockRef.set({
-            uid: normalizedUid,
-            status: "completed",
-            completedAt: Date.now()
-        });
+        // 7. Mark deletion lock as permanent completed tombstone.
+        if (lock.status !== "completed") {
+            await transitionLockIfOwner(firestore, lockRef, ownerAttemptId, {
+                uid: normalizedUid,
+                status: "completed",
+                attemptId: ownerAttemptId,
+                completedAt: Date.now()
+            });
+        }
 
         return {
             success: true,
@@ -220,11 +358,12 @@ async function deleteAccountDataAndAuth({
         ) {
             try {
                 const current = await lockRef.get();
-                const status = current && current.exists ? (current.data() || {}).status : null;
-                if (status === "deleting") {
-                    await lockRef.set({
+                const data = current && current.exists ? current.data() || {} : null;
+                if (data && data.status === "deleting" && data.attemptId === ownerAttemptId) {
+                    await transitionLockIfOwner(firestore, lockRef, ownerAttemptId, {
                         uid: normalizedUid,
                         status: "failed",
+                        attemptId: ownerAttemptId,
                         updatedAt: Date.now()
                     });
                 }
@@ -238,7 +377,11 @@ async function deleteAccountDataAndAuth({
 
 module.exports = {
     MAX_REAUTH_AGE_SECONDS,
+    DELETION_LOCK_LEASE_MS,
     validateRecentAuth,
     acquireDeletionLock,
+    transitionLockIfOwner,
+    renewLockLease,
+    releaseLockIfOwner,
     deleteAccountDataAndAuth
 };

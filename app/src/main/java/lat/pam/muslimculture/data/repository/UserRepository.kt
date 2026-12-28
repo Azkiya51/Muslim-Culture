@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
 import lat.pam.muslimculture.data.worker.SyncScheduler
 
 class UserRepository(context: Context) {
@@ -19,8 +20,13 @@ class UserRepository(context: Context) {
     private val appContext = context.applicationContext
     private val authRepository = FirebaseAuthRepository()
     private val identityRepository = ProfileIdentityRepository(context)
+    private val preferencesRepository = PreferencesRepository(context)
     private val ioScope = CoroutineScope(Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val pendingCleanupPrefs = appContext.getSharedPreferences(
+        "account_deletion_local_cleanup", Context.MODE_PRIVATE
+    )
 
     /**
      * Mengamati perubahan sesi Firebase Authentication.
@@ -72,7 +78,7 @@ class UserRepository(context: Context) {
      * 1. Mark deletion in progress & cancel WorkManager sync for [uid].
      * 2. Re-authenticate user & invoke server-side Cloud Function `deleteAccount`.
      * 3. Wait for verified server success.
-     * 4. Atomically clean up Room check-in and streak rows ONLY for [uid]
+     * 4. Clean up Room check-ins/streaks and profile-scoped DataStore entries ONLY for [uid]
      *    (never touching guest `local-...` profiles or other UIDs).
      * 5. Sign out Firebase Auth so `ProfileIdentityRepository` restores guest identity.
      *    (Even if local Room cleanup fails after server success, sign out so the user
@@ -135,11 +141,28 @@ class UserRepository(context: Context) {
         require(uid.isNotBlank() && !uid.startsWith("local-")) {
             "Tidak boleh menghapus data profil guest atau ID kosong."
         }
+        pendingCleanupPrefs.edit().putBoolean(uid, true).commit()
+        performLocalCleanup(uid)
+        pendingCleanupPrefs.edit().remove(uid).commit()
+    }
+
+    private suspend fun performLocalCleanup(uid: String) {
         val database = MuslimCultureDatabase.getInstance(appContext)
         database.withTransaction {
             database.prayerCheckInDao().deleteByProfile(uid)
             database.streakStateDao().deleteByProfile(uid)
+            // Keep reusable offline prayer-time cache; it has no check-in or cloud state.
         }
+        preferencesRepository.deleteProfileData(uid)
+    }
+
+    suspend fun retryPendingLocalDeletionCleanup() {
+        pendingCleanupPrefs.all.keys
+            .filter { it.isNotBlank() && !it.startsWith("local-") }
+            .forEach { uid ->
+                performLocalCleanup(uid)
+                pendingCleanupPrefs.edit().remove(uid).commit()
+            }
     }
 
     fun isDeletionInProgress(uid: String): Boolean =

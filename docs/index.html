@@ -57,9 +57,11 @@
     <h2>1. Data yang Diakses dan Disimpan</h2>
     <ul>
       <li><strong>Akun (opsional):</strong> email, Firebase UID, dan nama tampilan jika Anda mendaftar/login melalui Firebase Authentication.</li>
-      <li><strong>Data Ibadah:</strong> riwayat check-in shalat, tanggal lokal, zona waktu, streak (Api Oranye &amp; Api Biru), Mode Udzur, dan Mode Safar. Disimpan lokal di perangkat (Room &amp; DataStore) dan disinkronkan ke Cloud Firestore saat login dan online.</li>
+      <li><strong>Data aktivitas ibadah:</strong> check-in shalat, tanggal lokal, zona waktu, check-in jama, dan streak (Api Oranye &amp; Api Biru) disimpan di Room dan disinkronkan ke Cloud Firestore saat login/online. Data ini dapat mengungkap keyakinan agama.</li>
+      <li><strong>Mode Udzur dan Safar:</strong> status dan riwayat Mode Udzur serta status Mode Safar disimpan lokal di DataStore dan tidak dikirim ke Firestore pada versi Alpha.</li>
       <li><strong>Lokasi:</strong> koordinat GPS atau lokasi manual <strong>hanya diproses secara lokal</strong> untuk menghitung jadwal shalat dan tidak dikirim ke Circle.</li>
       <li><strong>Preferensi &amp; Token Perangkat:</strong> pengaturan alarm disimpan lokal. Token FCM (jika digunakan) disimpan di <code>/users/{uid}/devices/{deviceId}</code>.</li>
+      <li><strong>Jadwal shalat:</strong> cache Room berisi waktu, tanggal, zona waktu, profileId, dan locationKey turunan. Tidak ada koordinat mentah atau sinkronisasi cloud; cache dipertahankan saat akun dihapus untuk mendukung penggunaan offline.</li>
     </ul>
 
     <h2>2. Keamanan dan Privasi Circle</h2>
@@ -71,11 +73,12 @@
 
     <h2>3. Retensi &amp; Penghapusan Akun</h2>
     <p>Penghapusan akun <strong>dari dalam aplikasi sudah tersedia</strong> melalui <strong>Pengaturan &rarr; Hapus akun</strong> dengan verifikasi password (<code>auth_time</code> maksimal 5 menit) dan Cloud Function server-side yang menggunakan tombstone <code>/deletionLocks/{uid}</code> (<code>status: completed</code>) untuk mencegah sync/write lama membuat kembali data akun.</p>
-    <p>Setelah penghapusan server dikonfirmasi, check-in dan streak lokal (Room) milik <strong>UID yang dihapus</strong> ikut dihapus secara transaksional, sedangkan data guest (<code>local-...</code>), data UID lain, dan jadwal shalat (<code>PrayerScheduleEntity</code>) tetap dipertahankan.</p>
+    <p>Setelah penghapusan server dikonfirmasi, check-in dan streak Room serta semua key DataStore berprefix UID milik <strong>UID yang dihapus</strong> dibersihkan. Pembersihan lokal yang gagal dicoba kembali saat aplikasi dibuka. Data guest (<code>local-...</code>), data UID lain, dan jadwal shalat tetap dipertahankan agar aplikasi dapat digunakan offline.</p>
+    <p>Tombstone <code>/deletionLocks/{uid}</code> berstatus <code>completed</code> disimpan permanen. Tombstone tidak menyimpan aktivitas ibadah; UID dan statusnya dipertahankan untuk menolak penulisan ulang dari token atau worker lama.</p>
     <p><strong>Jalur penghapusan akun dari luar aplikasi belum tersedia (BLOCKER sebelum rilis Google Play).</strong> Informasi prosedur lengkap tersedia di <a href="account-deletion.html">Halaman Penghapusan Akun</a>.</p>
 
     <h2>4. Kontak</h2>
-    <p>Penanggung jawab privasi: Tim Muslim Culture (PIC D / @ArhamMahasin). Kontak privat resmi untuk permintaan penghapusan akun <strong>belum tersedia</strong> dan wajib dipublikasikan sebelum rilis Google Play. Jangan mengirim data pribadi melalui GitHub Issues publik.</p>
+    <p>Penanggung jawab privasi: Tim Muslim Culture. Kontak privat resmi/formulir permintaan penghapusan akun <strong>belum ditetapkan oleh tim</strong>; layanan eksternal belum tersedia. Jangan mengirim data pribadi melalui GitHub Issues publik.</p>
   </main>
 </body>
 </html>

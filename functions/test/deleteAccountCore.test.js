@@ -397,4 +397,91 @@ describe("deleteAccountDataAndAuth", () => {
         assert.equal(result.success, true);
         assert.equal(result.authDeleted, true);
     });
+
+    test("reclaims expired deleting lease atomically with new attemptId", async () => {
+        const nowMillis = 1_766_600_000_000;
+        const env = createFakeEnvironment({
+            users: { "stale-1": { email: "s@example.com" } },
+            authUsers: new Set(["stale-1"]),
+            deletionLocks: {
+                "stale-1": {
+                    uid: "stale-1",
+                    status: "deleting",
+                    attemptId: "old-attempt",
+                    startedAt: nowMillis - 600_000,
+                    leaseExpiresAt: nowMillis - 1_000
+                }
+            }
+        });
+
+        const result = await deleteAccountDataAndAuth({
+            uid: "stale-1",
+            attemptId: "new-attempt",
+            nowMillis,
+            skipAuthTimeCheck: true,
+            firestore: env.firestore,
+            auth: env.auth
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.authDeleted, true);
+        assert.equal(env.deletionLocks["stale-1"].status, "completed");
+        assert.equal(env.deletionLocks["stale-1"].attemptId, "new-attempt");
+    });
+
+    test("recovers a 24-hour legacy deleting lock that has only startedAt", async () => {
+        const nowMillis = 1_766_600_000_000;
+        const env = createFakeEnvironment({
+            users: { "legacy-stale": { email: "legacy@example.com" } },
+            authUsers: new Set(["legacy-stale"]),
+            deletionLocks: {
+                "legacy-stale": {
+                    uid: "legacy-stale",
+                    status: "deleting",
+                    startedAt: nowMillis - 24 * 60 * 60 * 1000
+                }
+            }
+        });
+
+        const result = await deleteAccountDataAndAuth({
+            uid: "legacy-stale",
+            attemptId: "recovered-attempt",
+            nowMillis,
+            skipAuthTimeCheck: true,
+            firestore: env.firestore,
+            auth: env.auth
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(env.deletionLocks["legacy-stale"].status, "completed");
+        assert.equal(env.deletionLocks["legacy-stale"].attemptId, "recovered-attempt");
+    });
+
+    test("never reclaims completed tombstone", async () => {
+        const env = createFakeEnvironment({
+            users: {},
+            authUsers: new Set(),
+            deletionLocks: {
+                "done-1": {
+                    uid: "done-1",
+                    status: "completed",
+                    attemptId: "first-attempt",
+                    completedAt: 1_766_600_000_000
+                }
+            }
+        });
+
+        const result = await deleteAccountDataAndAuth({
+            uid: "done-1",
+            attemptId: "second-attempt",
+            skipAuthTimeCheck: true,
+            firestore: env.firestore,
+            auth: env.auth
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.authDeleted, true);
+        assert.equal(env.deletionLocks["done-1"].status, "completed");
+        assert.equal(env.deletionLocks["done-1"].attemptId, "first-attempt");
+    });
 });

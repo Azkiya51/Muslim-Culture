@@ -180,6 +180,52 @@ describe("deleteAccount callable E2E (Firebase Emulator)", () => {
         assert.equal(res.body?.error?.status, "ABORTED");
     });
 
+    test("recovers a legacy deleting lock whose startedAt is 24 hours old", async () => {
+        const stale = await createAuthUser("legacy-stale-e2e@example.com", "secret123");
+        await firestoreSet(`deletionLocks/${stale.uid}`, {
+            uid: { stringValue: stale.uid },
+            status: { stringValue: "deleting" },
+            startedAt: { integerValue: String(Date.now() - 24 * 60 * 60 * 1000) }
+        });
+
+        const res = await callDeleteAccount(stale.idToken);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        assert.equal(res.body?.result?.success, true);
+        const lock = await firestoreGet(`deletionLocks/${stale.uid}`);
+        assert.equal(lock?.fields?.status?.stringValue, "completed");
+    });
+
+    test("resumes pending_auth idempotently while its previous lease is still active", async () => {
+        const pending = await createAuthUser("pending-lease-e2e@example.com", "secret123");
+        await firestoreSet(`deletionLocks/${pending.uid}`, {
+            uid: { stringValue: pending.uid },
+            status: { stringValue: "pending_auth" },
+            attemptId: { stringValue: "still-running" },
+            leaseExpiresAt: { integerValue: String(Date.now() + 60_000) }
+        });
+
+        const res = await callDeleteAccount(pending.idToken);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        assert.equal(res.body?.result?.success, true);
+        assert.equal((await firestoreGet(`deletionLocks/${pending.uid}`))?.fields?.status?.stringValue, "completed");
+    });
+
+    test("recovers an expired pending_auth lease and completes Auth deletion", async () => {
+        const pending = await createAuthUser("pending-stale-e2e@example.com", "secret123");
+        await firestoreSet(`deletionLocks/${pending.uid}`, {
+            uid: { stringValue: pending.uid },
+            status: { stringValue: "pending_auth" },
+            attemptId: { stringValue: "timed-out-attempt" },
+            leaseExpiresAt: { integerValue: String(Date.now() - 60_000) }
+        });
+
+        const res = await callDeleteAccount(pending.idToken);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        assert.equal(res.body?.result?.success, true);
+        const lock = await firestoreGet(`deletionLocks/${pending.uid}`);
+        assert.equal(lock?.fields?.status?.stringValue, "completed");
+    });
+
     test("Firestore Rules block all client writes while deletion lock is active and after completion", async () => {
         const locked = await createAuthUser("locked-rules@example.com", "secret123");
         const normal = await createAuthUser("normal-rules@example.com", "secret123");

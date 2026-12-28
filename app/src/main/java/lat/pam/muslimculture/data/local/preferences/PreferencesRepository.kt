@@ -49,6 +49,19 @@ class PreferencesRepository(
         name: String
     ) = stringPreferencesKey("profile.$profileId.$name")
 
+    /** Removes only account-scoped preferences; guest and other profiles remain intact. */
+    suspend fun deleteProfileData(profileId: String) {
+        require(profileId.isNotBlank() && !profileId.startsWith("local-")) {
+            "Tidak boleh menghapus preferensi profil guest atau ID kosong."
+        }
+        val prefix = "profile.$profileId."
+        dataStore.edit { preferences ->
+            preferences.asMap().keys
+                .filter { it.name.startsWith(prefix) }
+                .forEach { key -> preferences.remove(key) }
+        }
+    }
+
     fun observePreferences(
         profileId: String
     ): Flow<UserPreferences> {

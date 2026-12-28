@@ -12,11 +12,16 @@ Dokumen ini mencatat data, izin perangkat, dan SDK pihak ketiga yang benar-benar
 |---|---|---|---|---|---|
 | **Akun & Autentikasi** | Email, Firebase UID, `displayName`, waktu pembuatan/pembaruan profil | Sesi autentikasi Firebase Auth | Ya — Firebase Auth & `/users/{uid}` | Tidak (hanya info dasar Circle sesuai aturan backend) | Wajib autentikasi; isolasi per `uid`. |
 | **Riwayat Check-in Shalat** | `PrayerType` (Subuh–Isya), tanggal lokal, timestamp check-in (epoch ms), zona waktu, status Jama (Mode Safar) | Ya — Room (`MuslimCultureDatabase`) | Ya (saat login & online) — `/users/{uid}/prayerCheckIns/{checkInId}` | **Tidak** | Data pribadi; tidak pernah dibagikan ke Circle. |
-| **Streak & Mode Ibadah** | Api Oranye, Api Biru, status & riwayat Mode Udzur, status Mode Safar | Ya — Room & DataStore Preferences | Ya (saat login & online) — `/users/{uid}/streak/{streakId}` | Hanya ringkasan terbatas di `/circles/{circleId}/progress/{uid}` (`dailyOrangeStreak`, `onTimeBlueStreak`, `hasPrayedCurrentTime`, `updatedAt`) | Mode Udzur & detail riwayat tidak dibagikan ke Circle. |
+| **Streak & aktivitas ibadah** | Api Oranye/Api Biru, check-in shalat, check-in jama | Ya — Room | Ya, ketika login dan online — `/users/{uid}/streak/current` dan `prayerCheckIns/*`; ringkasan progres terbatas ke Circle | Hanya `dailyOrangeStreak`, `onTimeBlueStreak`, `hasPrayedCurrentTime`, `updatedAt` | Termasuk data yang dapat mengungkap keyakinan agama dan aktivitas ibadah. |
+| **Mode Udzur & Mode Safar** | Status aktif, riwayat waktu Udzur, status Safar | Ya — DataStore dengan key berprefix profileId | **Tidak dikirim ke Firestore** | Tidak | Data lokal sensitif; saat hapus akun key UID itu dibersihkan, key guest/akun lain dipertahankan. |
 | **Lokasi Pengguna** | Koordinat lintang/bujur (GPS atau lokasi manual), nama lokasi | Ya — DataStore (`LocationPreferences`) | **Tidak** | **Tidak** | Digunakan lokal untuk menghitung jadwal shalat (`adhan`). |
-| **Jadwal Shalat** | Waktu Subuh, Dzuhur, Ashar, Maghrib, Isya | Ya — Room (`PrayerScheduleEntity`) | Tidak | Tidak | Dihitung secara offline. |
+| **Jadwal Shalat** | Waktu shalat, tanggal, zona waktu, `profileId`, `locationKey` turunan | Ya — Room (`PrayerScheduleEntity`) | Tidak | Tidak | Cache jadwal lokal untuk penggunaan offline; tidak memuat check-in atau koordinat mentah. Dipertahankan ketika akun dihapus agar aplikasi tetap dapat digunakan offline. |
 | **Preferensi Alarm & Notifikasi** | Pengaturan suara (adzan/takbir), pengingat shalat | Ya — DataStore / store lokal alarm | Tidak | Tidak | Tidak dikirim ke server. |
 | **Token Perangkat (FCM)** | Device push notification token | Tidak / dikelola SDK Firebase Messaging | Opsional — `/users/{uid}/devices/{deviceId}` | Tidak | Dapat dihapus langsung oleh pemilik akun. |
+
+### Catatan sensitivitas
+
+Riwayat shalat, check-in jama, dan streak adalah aktivitas ibadah yang dapat mengungkap keyakinan agama. Mode Udzur/Safar dan lokasi presisi diproses hanya di perangkat pada implementasi Alpha saat ini. Jadwal dengan `locationKey` disimpan lokal sebagai cache; `locationKey` bukan koordinat GPS dan tidak disinkronkan.
 
 ## 2. Izin Perangkat (`AndroidManifest.xml`)
 

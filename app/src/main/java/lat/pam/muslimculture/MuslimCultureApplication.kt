@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.repository.UserRepository
 import lat.pam.muslimculture.data.worker.SyncScheduler
 
 class MuslimCultureApplication : Application() {
@@ -27,6 +28,9 @@ class MuslimCultureApplication : Application() {
         configureFirebaseEmulatorIfDebug()
 
         SyncScheduler.enqueuePeriodicSync(this)
+        applicationScope.launch {
+            runCatching { UserRepository(this@MuslimCultureApplication).retryPendingLocalDeletionCleanup() }
+        }
         observePendingChanges()
     }
 

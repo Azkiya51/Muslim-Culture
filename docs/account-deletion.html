@@ -66,15 +66,16 @@
       <li>Pilih <strong>Hapus akun</strong>.</li>
       <li>Masukkan kata sandi Anda untuk verifikasi kepemilikan (<em>re-authentication</em>; server memvalidasi klaim <code>auth_time</code> maksimal <strong>5 menit</strong>).</li>
       <li>Cloud Function server-side memasang kunci <code>/deletionLocks/{uid}</code>, menghapus data cloud (profil, check-in, streak, token FCM, serta keanggotaan/progres Circle non-owner), menghapus akun Firebase Authentication, lalu mempertahankan tombstone <code>completed</code> untuk mencegah write/sync lama membuat kembali data akun.</li>
-      <li>Setelah server mengonfirmasi sukses, aplikasi menghapus check-in dan streak lokal (Room) milik <strong>UID yang dihapus saja</strong> secara transaksional, lalu keluar sesi ke identitas guest.</li>
+      <li>Setelah server mengonfirmasi sukses, aplikasi menghapus check-in dan streak Room serta key DataStore berprefix <strong>UID yang dihapus saja</strong>, lalu keluar sesi ke identitas guest. Jika pembersihan lokal gagal, UID disimpan dalam antrean lokal dan pembersihan dicoba kembali saat aplikasi dibuka.</li>
     </ol>
-    <p><strong>Catatan:</strong> Jika Anda masih menjadi pemilik Circle, alihkan kepemilikan atau hapus Circle terlebih dahulu sebelum menghapus akun. Data guest (<code>local-...</code>), data UID lain, dan jadwal shalat lokal (<code>PrayerScheduleEntity</code>) tetap dipertahankan.</p>
+    <p><strong>Catatan:</strong> Jika Anda masih menjadi pemilik Circle, alihkan kepemilikan atau hapus Circle terlebih dahulu sebelum menghapus akun. Data guest (<code>local-...</code>), data UID lain, dan jadwal shalat lokal tetap dipertahankan. Jadwal adalah cache waktu/tanggal/zona waktu dengan locationKey turunan, bukan koordinat mentah atau check-in.</p>
+    <p>Tombstone <code>completed</code> pada <code>/deletionLocks/{uid}</code> dipertahankan permanen agar token atau worker lama tidak dapat membuat ulang data akun yang dihapus.</p>
 
     <h2>2. Permintaan Hapus Akun dari Luar Aplikasi</h2>
     <div class="warn">
       <strong>Peringatan Keamanan:</strong> Jangan pernah mengirimkan alamat email, kata sandi, UID, atau data pribadi melalui GitHub Issues atau forum publik.
     </div>
-    <p><strong>Status: BLOCKER sebelum rilis Google Play.</strong> Saluran permintaan privat resmi belum tersedia dan harus ditetapkan serta dipublikasikan oleh pemilik proyek sebelum aplikasi dirilis.</p>
+    <p><strong>Status: BLOCKER sebelum rilis Google Play.</strong> Tim belum menetapkan email atau formulir privat resmi. Saluran permintaan eksternal belum tersedia; halaman ini belum dipublikasikan pada URL publik resmi.</p>
   </main>
 </body>
 </html>

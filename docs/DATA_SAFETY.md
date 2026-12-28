@@ -20,7 +20,8 @@ Dokumen ini disiapkan sebagai acuan pengisian formulir **Data Safety** di Google
 | **Personal info → User IDs** | Ya (Firebase UID) | Tidak | Opsional (hanya jika membuat akun) | Account management, App functionality |
 | **Personal info → Name (`displayName`)** | Ya (jika diisi) | Tidak | Opsional | Account management |
 | **Location → Precise / Approximate location** | **Tidak** (hanya diproses lokal di perangkat untuk hitung jadwal shalat) | Tidak | Opsional (tersedia lokasi manual) | App functionality (on-device only) |
-| **App activity / Other user-generated content** (check-in shalat, streak, status/riwayat **Mode Udzur**, status **Mode Safar** & check-in jama') | Ya (saat login & sinkronisasi aktif) | Tidak (hanya ringkasan streak terbatas di Circle; Mode Udzur & detail riwayat tidak dibagikan) | Opsional | App functionality |
+| **App activity / Other user-generated content** (check-in shalat, streak, check-in jama) | Ya (saat login & sinkronisasi aktif) | Tidak (hanya ringkasan progres terbatas di Circle) | Opsional | App functionality; aktivitas ibadah dapat mengungkap keyakinan agama |
+| **Mode Udzur & Mode Safar** | Disimpan lokal saja, tidak dikirim ke Firestore pada Alpha | Tidak | Opsional | App functionality; data lokal sensitif dan dihapus per UID saat penghapusan akun berhasil |
 | **Device or other IDs** (FCM token) | Ya (jika push notification aktif) | Tidak | Opsional | App functionality (notifications) |
 
 ## 3. Catatan Jika Menggunakan Opsi Guest-Only
@@ -31,8 +32,8 @@ Jika tim memutuskan menonaktifkan registrasi/login/sinkronisasi cloud pada rilis
 
 ## 4. Checklist Verifikasi Release Final
 
-- [ ] URL Privacy Policy publik sudah aktif dan dapat diakses tanpa login.
-- [ ] Jalur/email privat permintaan penghapusan akun eksternal sudah tersedia (**BLOCKER**).
+- [ ] URL Privacy Policy publik sudah aktif dan dapat diakses tanpa login (belum dipublikasikan oleh repo ini).
+- [ ] Jalur/email privat permintaan penghapusan akun eksternal sudah tersedia (**BLOCKER; belum ditetapkan tim**).
 - [ ] Tanggal berlaku Privacy Policy final sudah dikonfirmasi (**BLOCKER**).
 - [ ] `google-services.json` mengarah ke project Firebase produksi (bukan emulator).
 - [ ] Tidak ada credential rahasia yang di-commit ke GitHub.

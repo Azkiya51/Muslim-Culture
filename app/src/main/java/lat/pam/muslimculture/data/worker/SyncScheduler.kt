@@ -70,8 +70,12 @@ object SyncScheduler {
     fun cancelSyncForAccount(context: Context, uid: String) {
         markDeletionInProgress(context, uid)
         val wm = WorkManager.getInstance(context.applicationContext)
-        wm.cancelUniqueWork(ONE_TIME_SYNC_WORK)
-        wm.cancelUniqueWork(PERIODIC_SYNC_WORK)
+        // Work names are global, but the persisted guard is per UID. A later
+        // login for another UID can enqueue the same unique work normally.
+        if (FirebaseAuth.getInstance().currentUser?.uid == uid) {
+            wm.cancelUniqueWork(ONE_TIME_SYNC_WORK)
+            wm.cancelUniqueWork(PERIODIC_SYNC_WORK)
+        }
     }
 
     /**
@@ -81,8 +85,10 @@ object SyncScheduler {
      */
     fun restoreSyncAfterAbortedDeletion(context: Context, uid: String) {
         clearDeletionInProgress(context, uid)
-        enqueuePeriodicSync(context)
-        enqueueOneTimeSync(context)
+        if (FirebaseAuth.getInstance().currentUser?.uid == uid) {
+            enqueuePeriodicSync(context)
+            enqueueOneTimeSync(context)
+        }
     }
 
     private fun networkConstraints(): Constraints =
