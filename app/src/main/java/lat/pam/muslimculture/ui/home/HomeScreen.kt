@@ -777,17 +777,12 @@ fun HomeScreen(
                         )
                     }
 
-                    if (!visibleWorship.isLoading && !visibleWorship.hasError &&
-                        prayer.type in visibleWorship.completedPrayers) {
-                        Text("Tercatat", color = cs.primary)
-                    } else if (
-                        prayer.timeMillis ==
-                        nextPrayer?.timeMillis
-                    ) {
+                    visibleWorship.rowStatus(prayer, status, nowMillis)?.let { row ->
                         Text(
-                            "Berikutnya",
-                            color = cs.primary,
-                            style = MaterialTheme.typography.labelMedium
+                            row.label,
+                            color = if (row == PrayerRowStatus.EXPIRED) cs.onSurfaceVariant else cs.primary,
+                            style = if (row == PrayerRowStatus.RECORDED) LocalTextStyle.current
+                                else MaterialTheme.typography.labelMedium
                         )
                     }
                 }

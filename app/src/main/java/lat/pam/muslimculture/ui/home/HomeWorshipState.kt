@@ -5,10 +5,19 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.combine
 import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.data.model.PrayerSchedule
 import lat.pam.muslimculture.data.model.PrayerType
 import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.data.repository.StreakRepository
+import lat.pam.muslimculture.domain.prayer.PrayerStatus
 import java.time.LocalDate
+
+internal enum class PrayerRowStatus(val label: String) {
+    RECORDED("Tercatat"),
+    ACTIVE("Aktif"),
+    NEXT("Berikutnya"),
+    EXPIRED("Waktu habis")
+}
 
 internal data class HomeWorshipState(
     val isLoading: Boolean = true,
@@ -19,6 +28,19 @@ internal data class HomeWorshipState(
 ) {
     val completedCount: Int
         get() = completedPrayers.size
+
+    // Compare instants so yesterday's Isya and tomorrow's Subuh stay distinct.
+    fun rowStatus(prayer: PrayerSchedule, status: PrayerStatus?, nowMillis: Long): PrayerRowStatus? {
+        val loaded = !isLoading && !hasError
+        return when {
+            loaded && prayer.type in completedPrayers -> PrayerRowStatus.RECORDED
+            status == null -> null
+            prayer.timeMillis == status.active?.schedule?.timeMillis -> PrayerRowStatus.ACTIVE
+            prayer.timeMillis == status.next?.schedule?.timeMillis -> PrayerRowStatus.NEXT
+            loaded && prayer.timeMillis < nowMillis -> PrayerRowStatus.EXPIRED
+            else -> null
+        }
+    }
 }
 
 @Composable
