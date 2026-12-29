@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
     alias(libs.plugins.google.services)
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.isFile) {
+        keystorePropertiesFile.inputStream().use {
+            load(it)
+        }
+    }
 }
 
 android {
@@ -14,7 +26,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "lat.pam.muslimculture"
+        applicationId = "app.project.appkelompokbktbkr"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -28,6 +40,38 @@ android {
         ?.takeIf { it.isNotEmpty() }
         ?: "10.0.2.2"
 
+    signingConfigs {
+        if (keystorePropertiesFile.isFile) {
+            create("release") {
+                val requiredKeys = listOf(
+                    "storeFile",
+                    "storePassword",
+                    "keyAlias",
+                    "keyPassword"
+                )
+
+                requiredKeys.forEach { key ->
+                    require(!keystoreProperties.getProperty(key).isNullOrBlank()) {
+                        "Missing signing property: $key"
+                    }
+                }
+
+                storeFile = rootProject.file(
+                    keystoreProperties.getProperty("storeFile")
+                )
+
+                storePassword =
+                    keystoreProperties.getProperty("storePassword")
+
+                keyAlias =
+                    keystoreProperties.getProperty("keyAlias")
+
+                keyPassword =
+                    keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("boolean", "USE_FUNCTIONS_EMULATOR", "true")
@@ -35,9 +79,28 @@ android {
             buildConfigField("int", "FUNCTIONS_EMULATOR_PORT", "5001")
         }
         release {
-            buildConfigField("boolean", "USE_FUNCTIONS_EMULATOR", "false")
-            buildConfigField("String", "FUNCTIONS_EMULATOR_HOST", "\"\"")
-            buildConfigField("int", "FUNCTIONS_EMULATOR_PORT", "0")
+            if (keystorePropertiesFile.isFile) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+
+            buildConfigField(
+                "boolean",
+                "USE_FUNCTIONS_EMULATOR",
+                "false"
+            )
+
+            buildConfigField(
+                "String",
+                "FUNCTIONS_EMULATOR_HOST",
+                "\"\""
+            )
+
+            buildConfigField(
+                "int",
+                "FUNCTIONS_EMULATOR_PORT",
+                "0"
+            )
+
             optimization {
                 enable = false
             }
