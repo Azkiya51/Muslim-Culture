@@ -10,7 +10,7 @@ Pastikan perangkat pengembangan memiliki:
 - npm
 - Firebase CLI
 - Android SDK
-- Android Emulator atau perangkat Android
+- Perangkat Android fisik atau Android Emulator
 
 Periksa instalasi:
 
@@ -32,37 +32,50 @@ Port yang digunakan:
 | Firebase Authentication | 9099 |
 | Cloud Firestore         | 8080 |
 
-Biarkan emulator tetap berjalan selama pengujian aplikasi.
+Biarkan Firebase Emulator tetap berjalan selama pengujian aplikasi.
 
-## 3. Menghubungkan Android Emulator
+## 3. Menghubungkan Perangkat Android
 
-Buka PowerShell kedua dan periksa perangkat:
+Aplikasi debug menggunakan alamat `127.0.0.1` untuk mengakses Firebase Emulator.
 
-    & "D:\AndroidSDK\platform-tools\adb.exe" devices
+Agar alamat tersebut dapat diakses dari perangkat Android fisik melalui USB, jalankan ADB reverse:
 
-Gunakan serial perangkat yang muncul. Contoh:
+    & "D:\AndroidSDK\platform-tools\adb.exe" reverse tcp:9099 tcp:9099
+    & "D:\AndroidSDK\platform-tools\adb.exe" reverse tcp:8080 tcp:8080
 
-    $ADB = "D:\AndroidSDK\platform-tools\adb.exe"
-    $DEVICE = "emulator-5554"
+Perintah tersebut meneruskan koneksi port pada perangkat Android ke port yang sama pada komputer pengembangan.
 
-    & $ADB -s $DEVICE reverse tcp:9099 tcp:9099
-    & $ADB -s $DEVICE reverse tcp:8080 tcp:8080
+Periksa konfigurasi yang aktif:
 
-Sesuaikan `$DEVICE` dengan serial perangkat yang digunakan.
+    & "D:\AndroidSDK\platform-tools\adb.exe" reverse --list
 
-Pemetaan port perlu dilakukan kembali apabila Android Emulator dimulai ulang.
+Pastikan kedua port berikut tercantum:
+
+- `tcp:9099`
+- `tcp:8080`
+
+Konfigurasi alamat emulator pada `MuslimCultureApplication.kt`:
+
+- Authentication: `127.0.0.1:9099`
+- Firestore: `127.0.0.1:8080`
+
+Instrumentation test `FirestoreSyncRepositoryTest` juga menggunakan alamat `127.0.0.1`.
+
+Jika perangkat Android terputus atau ADB reverse tidak lagi aktif, jalankan kembali kedua perintah ADB reverse sebelum pengujian.
 
 ## 4. Instrumentation Test Sinkronisasi
 
-Pastikan Firebase Emulator berjalan dan Android Emulator sudah terhubung.
+Pastikan Firebase Emulator berjalan, perangkat Android terhubung, dan ADB reverse sudah aktif.
 
-Jalankan:
+Untuk menjalankan pengujian repository sinkronisasi:
 
     cd D:\Muslim-Culture
 
     .\gradlew.bat :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=lat.pam.muslimculture.data.repository.FirestoreSyncRepositoryTest"
 
-Pengujian ini memeriksa autentikasi, sinkronisasi data, pergantian akun, dan perlindungan data cloud.
+Untuk menjalankan seluruh instrumentation test:
+
+    .\gradlew.bat connectedDebugAndroidTest
 
 ## 5. Firestore Security Rules Test
 
@@ -86,7 +99,7 @@ Perintah tersebut menjalankan unit test serta build debug dan release.
 ## 7. Catatan Keamanan
 
 - Gunakan Firebase Emulator untuk pengujian lokal.
-- Konfigurasi cleartext untuk emulator hanya digunakan pada source debug.
+- Konfigurasi emulator hanya digunakan pada build debug.
 - Jangan menggunakan kredensial akun pribadi untuk pengujian.
 - Jangan menggunakan konfigurasi debug sebagai pengganti konfigurasi release.
 - Pengujian emulator lokal tidak menggantikan pengujian pada Firebase project release.

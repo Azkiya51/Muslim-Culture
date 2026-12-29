@@ -109,6 +109,15 @@ before(async () => {
         );
 
         await setDoc(
+            doc(db, "circles/circle-1/members/user-blocked"),
+            {
+                uid: "user-blocked",
+                role: "member",
+                status: "blocked"
+            }
+        );
+
+        await setDoc(
             doc(db, "circles/circle-1/progress/user-a"),
             {
                 dailyOrangeStreak: 5,
@@ -344,6 +353,65 @@ test("anggota tidak aktif tidak dapat membaca progres Circle", async () => {
     await assertFails(
         getDoc(doc(db, "circles/circle-1/progress/user-a"))
     );
+});
+
+test("anggota yang diblokir tidak dapat membaca Circle, anggota, atau progres", async () => {
+    const db = testEnv.authenticatedContext("user-blocked").firestore();
+
+    await assertFails(getDoc(doc(db, "circles/circle-1")));
+    await assertFails(getDoc(doc(db, "circles/circle-1/members/user-a")));
+    await assertFails(getDoc(doc(db, "circles/circle-1/progress/user-a")));
+});
+
+test("nonmember cannot read Circle metadata, membership, or progress", async () => {
+    const db = testEnv.authenticatedContext("user-d").firestore();
+
+    await assertFails(getDoc(doc(db, "circles/circle-1")));
+    await assertFails(getDoc(doc(db, "circles/circle-1/members/user-a")));
+    await assertFails(getDoc(doc(db, "circles/circle-1/progress/user-a")));
+});
+
+test("logout tidak dapat membaca Circle atau progres anggota", async () => {
+    const db = testEnv.unauthenticatedContext().firestore();
+
+    await assertFails(getDoc(doc(db, "circles/circle-1")));
+    await assertFails(getDoc(doc(db, "circles/circle-1/members/user-a")));
+    await assertFails(getDoc(doc(db, "circles/circle-1/progress/user-a")));
+});
+
+test("Circle readers are denied legacy documents containing sensitive fields", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+        const db = context.firestore();
+        await setDoc(doc(db, "circles/circle-1"), {
+            name: "Circle Pengujian",
+            ownerUid: "user-a",
+            latitude: -6.2,
+            longitude: 106.8
+        });
+        await setDoc(doc(db, "circles/circle-1/members/user-b"), {
+            uid: "user-b",
+            role: "member",
+            status: "active",
+            email: "private@example.com",
+            latitude: -6.2,
+            longitude: 106.8,
+            isUdzurActive: true
+        });
+        await setDoc(doc(db, "circles/circle-1/progress/user-b"), {
+            dailyOrangeStreak: 8,
+            onTimeBlueStreak: 4,
+            hasPrayedCurrentTime: false,
+            updatedAt: 1766600000000,
+            latitude: -6.2,
+            longitude: 106.8,
+            isUdzurActive: true
+        });
+    });
+
+    const reader = testEnv.authenticatedContext("user-a").firestore();
+    await assertFails(getDoc(doc(reader, "circles/circle-1")));
+    await assertFails(getDoc(doc(reader, "circles/circle-1/members/user-b")));
+    await assertFails(getDoc(doc(reader, "circles/circle-1/progress/user-b")));
 });
 
 test("anggota tidak dapat mengubah progres anggota lain", async () => {

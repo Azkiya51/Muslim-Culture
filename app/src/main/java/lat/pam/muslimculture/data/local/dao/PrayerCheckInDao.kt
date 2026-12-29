@@ -1,9 +1,11 @@
+
 package lat.pam.muslimculture.data.local.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import lat.pam.muslimculture.data.local.entity.PrayerCheckInEntity
 
@@ -15,6 +17,9 @@ interface PrayerCheckInDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertBatch(checkIns: List<PrayerCheckInEntity>)
+
+    @Upsert
+    suspend fun upsert(checkIn: PrayerCheckInEntity)
 
     @Query("""
         SELECT * FROM prayer_check_ins
@@ -74,6 +79,13 @@ interface PrayerCheckInDao {
     ): List<PrayerCheckInEntity>
 
     @Query("""
+        SELECT * FROM prayer_check_ins
+        WHERE isSynced = 0
+        ORDER BY updatedAtMillis ASC
+    """)
+    fun observeAllPendingSync(): Flow<List<PrayerCheckInEntity>>
+
+    @Query("""
         UPDATE prayer_check_ins
         SET isSynced = 1
         WHERE profileId = :profileId
@@ -97,4 +109,12 @@ interface PrayerCheckInDao {
     suspend fun getAllByProfile(
         profileId: String
     ): List<PrayerCheckInEntity>
+
+    @Query("""
+        DELETE FROM prayer_check_ins
+        WHERE profileId = :profileId
+    """)
+    suspend fun deleteByProfile(
+        profileId: String
+    ): Int
 }

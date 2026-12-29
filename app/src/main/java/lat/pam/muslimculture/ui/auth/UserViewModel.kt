@@ -75,7 +75,10 @@ class UserViewModel(
                         )
                     }
 
+                    runCatching { userRepository.resumePendingAccountDeletion() }
+
                     if (user != null) {
+                        userRepository.scheduleSyncForAuthenticatedAccount(user.uid)
                         syncPendingData(
                             profileId = profileId,
                             expectedUid = user.uid
@@ -105,6 +108,10 @@ class UserViewModel(
         expectedUid: String
     ) {
         if (userRepository.currentUser?.uid != expectedUid) {
+            return
+        }
+
+        if (userRepository.isDeletionInProgress(expectedUid)) {
             return
         }
 
@@ -201,6 +208,19 @@ class UserViewModel(
 
     fun logout() {
         userRepository.signOut()
+    }
+
+    fun deleteAccount(
+        password: String,
+        onResult: (String?) -> Unit
+    ) {
+        userRepository.deleteCurrentAccount(password) { result ->
+            val error = result.exceptionOrNull()?.localizedMessage
+            _uiState.update {
+                it.copy(errorMessage = error)
+            }
+            onResult(error)
+        }
     }
 
     fun clearError() {

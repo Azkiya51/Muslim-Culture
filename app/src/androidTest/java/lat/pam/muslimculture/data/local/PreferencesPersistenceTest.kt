@@ -13,6 +13,8 @@ import lat.pam.muslimculture.data.local.preferences.AlarmMode
 import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
 import lat.pam.muslimculture.data.local.preferences.UserPreferences
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -92,6 +94,30 @@ class PreferencesPersistenceTest {
                         .observePreferences("another_user")
                         .first()
                 )
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun deleteProfileDataRemovesOnlyTargetSensitivePreferences(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File(context.cacheDir, "mc_delete_${UUID.randomUUID()}.preferences_pb")
+        try {
+            withStore(file) { repository ->
+                repository.setUdzurActive("uid-deleted", true, 1000L)
+                repository.setSafarActive("uid-deleted", true)
+                repository.setAlarmMode("uid-deleted", AlarmMode.TAKBIR)
+                repository.setUdzurActive("local-guest", true, 2000L)
+                repository.setSafarActive("uid-other", true)
+
+                repository.deleteProfileData("uid-deleted")
+
+                assertEquals(UserPreferences(), repository.observePreferences("uid-deleted").first())
+                assertFalse(repository.getUdzurHistory("uid-deleted").isActive)
+                assertTrue(repository.observePreferences("local-guest").first().isUdzurActive)
+                assertTrue(repository.observePreferences("uid-other").first().isSafarActive)
             }
         } finally {
             file.delete()
