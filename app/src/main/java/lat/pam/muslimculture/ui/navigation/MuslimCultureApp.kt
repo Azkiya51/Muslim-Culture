@@ -1,8 +1,4 @@
 package lat.pam.muslimculture.ui.navigation
-import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
-import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
-import lat.pam.muslimculture.data.repository.PrayerRepository
-import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import androidx.compose.runtime.key
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Box
@@ -35,12 +31,7 @@ import lat.pam.muslimculture.core.theme.SenjaTheme
 import lat.pam.muslimculture.ui.components.SenjaPanel
 import lat.pam.muslimculture.ui.alarm.AlarmPreferencesScreen
 import androidx.compose.ui.platform.LocalContext
-import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
-import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
 import lat.pam.muslimculture.ui.home.HomeScreen
-import lat.pam.muslimculture.data.local.preferences.LocationPreferences
-import kotlinx.coroutines.flow.first
-import java.time.ZoneId
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserUiState
 
@@ -169,37 +160,6 @@ fun MuslimCultureApp(
                                 }
                                 AppRoute.SETTINGS -> SenjaPanel {
                                     Text("Preferensi ibadah", style = MaterialTheme.typography.titleMedium)
-
-                                    val activeProfile = account?.profileId
-
-                                    if (account?.isIdentityReady == true && activeProfile != null) {
-                                        val context = LocalContext.current
-                                        val alarmController = remember(context) {
-                                            PrayerAlarmCoordinator.get(context)
-                                        }
-
-                                        key(activeProfile) {
-                                            UdzurModeToggle(
-                                                profileId = activeProfile,
-                                                preferencesRepository = alarmController.preferences,
-                                                currentZone = {
-                                                    LocationPreferences(context).savedLocation.first()?.let { location ->
-                                                        val zone = ZoneId.of(location.zoneId)
-                                                        val date = java.time.LocalDate.now(zone)
-
-                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                                            val database = MuslimCultureDatabase.getInstance(context)
-                                                            val repository = PrayerRepository(database)
-                                                            val timeline = PrayerTimeCalculator.timeline(location, date)
-                                                            PrayerScheduleStore(repository).save(activeProfile, timeline)
-                                                        }
-
-                                                        zone
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    }
                                     Text("Tampilan mengikuti tema terang atau gelap perangkat.")
                                     var showPrivacyDialog by remember { mutableStateOf(false) }
                                     var showDeleteDialog by remember { mutableStateOf(false) }
