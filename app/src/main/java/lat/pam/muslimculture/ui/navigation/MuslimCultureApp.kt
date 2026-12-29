@@ -1,4 +1,8 @@
 package lat.pam.muslimculture.ui.navigation
+import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
+import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
+import lat.pam.muslimculture.data.repository.PrayerRepository
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
 import androidx.compose.runtime.key
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.layout.Box
@@ -34,6 +38,9 @@ import androidx.compose.ui.platform.LocalContext
 import lat.pam.muslimculture.domain.alarm.PrayerAlarmCoordinator
 import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
 import lat.pam.muslimculture.ui.home.HomeScreen
+import lat.pam.muslimculture.data.local.preferences.LocationPreferences
+import kotlinx.coroutines.flow.first
+import java.time.ZoneId
 import lat.pam.muslimculture.ui.auth.AuthScreen
 import lat.pam.muslimculture.ui.auth.UserUiState
 
@@ -42,12 +49,10 @@ enum class AppRoute(val label: String, val icon: Int = 0) {
     QIBLA("Kiblat", R.drawable.mc_kiblat),
     CIRCLE("Circle", R.drawable.mc_circle),
     STATISTICS("Statistik", R.drawable.mc_statistik),
-    SETTINGS("Pengaturan"),
+    SETTINGS("Pengaturan", R.drawable.mc_gear),
     ALARM("Alarm"),
     AUTH("Masuk")
 }
-
-private val tabs = listOf(AppRoute.HOME, AppRoute.QIBLA, AppRoute.CIRCLE, AppRoute.STATISTICS)
 
 @Composable
 fun MuslimCultureApp(
@@ -55,7 +60,8 @@ fun MuslimCultureApp(
     onAuthenticate: ((String, String, Boolean, (String?) -> Unit) -> Unit)? = null,
     onLogout: () -> Unit = {},
     onDeleteAccount: ((String, (String?) -> Unit) -> Unit)? = null,
-    alarmProfileId: String? = null
+    alarmProfileId: String? = null,
+    features: NavigationFeatures = NavigationFeatures()
 ) {
     SenjaTheme {
         if (account != null) {
@@ -98,18 +104,16 @@ fun MuslimCultureApp(
         }
 
         key(account?.profileId) {
-        var tab by rememberSaveable { mutableStateOf(AppRoute.HOME.name) }
-        var overlay by rememberSaveable { mutableStateOf<String?>(null) }
-        var authFromSettings by rememberSaveable { mutableStateOf(false) }
-        val route = AppRoute.valueOf(overlay ?: tab)
+        var tabName by rememberSaveable { mutableStateOf(AppRoute.HOME.name) }
+        var childName by rememberSaveable { mutableStateOf<String?>(null) }
+        val navigation = features.resolve(tabName, childName)
+        val route = navigation.route
         val holder = rememberSaveableStateHolder()
-        fun goBack() {
-            when {
-                route == AppRoute.ALARM || (route == AppRoute.AUTH && authFromSettings) -> overlay = AppRoute.SETTINGS.name
-                overlay != null -> overlay = null
-                else -> tab = AppRoute.HOME.name
-            }
+        fun navigate(state: NavigationState) {
+            tabName = state.tab.name
+            childName = state.child?.name
         }
+        fun goBack() = navigate(navigation.back())
         LaunchedEffect(account?.currentUser?.uid, route) {
             if (route == AppRoute.AUTH && account?.currentUser != null) goBack()
         }
@@ -120,7 +124,9 @@ fun MuslimCultureApp(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (overlay == null) SenjaNavigation(AppRoute.valueOf(tab)) { tab = it.name }
+                if (navigation.child == null) {
+                    SenjaNavigation(features.tabs, navigation.tab) { navigate(NavigationState(it)) }
+                }
             }
         ) { padding ->
             holder.SaveableStateProvider(route.name) {
@@ -131,7 +137,7 @@ fun MuslimCultureApp(
                                 account.isIdentityReady == true
                             },
                             onSettings = {
-                                overlay = AppRoute.SETTINGS.name
+                                navigate(NavigationState(AppRoute.SETTINGS))
                             }
                         )
                     } else if (route == AppRoute.AUTH && onAuthenticate != null) {
@@ -141,7 +147,7 @@ fun MuslimCultureApp(
                             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            if (overlay != null) TextButton(onClick = { goBack() }) { Text("Kembali") }
+                            if (navigation.child != null) TextButton(onClick = { goBack() }) { Text("Kembali") }
                             Text(route.label, style = MaterialTheme.typography.headlineLarge)
                             when (route) {
                                 AppRoute.QIBLA -> SenjaPanel {
@@ -152,7 +158,7 @@ fun MuslimCultureApp(
                                     Text("Circle ibadah", style = MaterialTheme.typography.titleMedium)
                                     Text("Kelompok ibadah akan tersedia setelah integrasi akun.")
                                     if (account?.currentUser == null) {
-                                        Button(onClick = { authFromSettings = false; overlay = AppRoute.AUTH.name }) { Text("Masuk") }
+                                        Button(onClick = { childName = AppRoute.AUTH.name }) { Text("Masuk") }
                                     } else {
                                         Text("Akun terhubung. Fitur Circle belum tersedia.")
                                     }
@@ -175,7 +181,22 @@ fun MuslimCultureApp(
                                         key(activeProfile) {
                                             UdzurModeToggle(
                                                 profileId = activeProfile,
-                                                preferencesRepository = alarmController.preferences
+                                                preferencesRepository = alarmController.preferences,
+                                                currentZone = {
+                                                    LocationPreferences(context).savedLocation.first()?.let { location ->
+                                                        val zone = ZoneId.of(location.zoneId)
+                                                        val date = java.time.LocalDate.now(zone)
+
+                                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                            val database = MuslimCultureDatabase.getInstance(context)
+                                                            val repository = PrayerRepository(database)
+                                                            val timeline = PrayerTimeCalculator.timeline(location, date)
+                                                            PrayerScheduleStore(repository).save(activeProfile, timeline)
+                                                        }
+
+                                                        zone
+                                                    }
+                                                }
                                             )
                                         }
                                     }
@@ -186,7 +207,7 @@ fun MuslimCultureApp(
                                     var deleteError by remember { mutableStateOf<String?>(null) }
                                     var isDeleting by remember { mutableStateOf(false) }
 
-                                    OutlinedButton(onClick = { overlay = AppRoute.ALARM.name },
+                                    OutlinedButton(onClick = { childName = AppRoute.ALARM.name },
                                         modifier = Modifier.fillMaxWidth()) { Text("Pengaturan alarm") }
                                     OutlinedButton(onClick = { showPrivacyDialog = true },
                                         modifier = Modifier.fillMaxWidth()) { Text("Kebijakan Privasi") }
@@ -208,7 +229,7 @@ fun MuslimCultureApp(
                                             ) { Text("Hapus akun") }
                                         }
                                     } else {
-                                        OutlinedButton(onClick = { authFromSettings = true; overlay = AppRoute.AUTH.name },
+                                        OutlinedButton(onClick = { childName = AppRoute.AUTH.name },
                                             modifier = Modifier.fillMaxWidth()) { Text("Akun / Masuk") }
                                     }
                                     if (showPrivacyDialog) {
@@ -357,7 +378,7 @@ fun MuslimCultureApp(
 }
 
 @Composable
-private fun SenjaNavigation(selectedRoute: AppRoute, onSelect: (AppRoute) -> Unit) {
+private fun SenjaNavigation(tabs: List<AppRoute>, selectedRoute: AppRoute, onSelect: (AppRoute) -> Unit) {
     Surface(
         modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -365,7 +386,8 @@ private fun SenjaNavigation(selectedRoute: AppRoute, onSelect: (AppRoute) -> Uni
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 3.dp
     ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().padding(5.dp),
+        val scroll = if (tabs.size > 2) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+        Row(Modifier.fillMaxWidth().then(scroll).selectableGroup().padding(5.dp),
             horizontalArrangement = Arrangement.SpaceEvenly) {
             tabs.forEach { tab ->
                 val active = tab == selectedRoute

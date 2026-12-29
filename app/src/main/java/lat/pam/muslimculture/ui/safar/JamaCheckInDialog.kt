@@ -37,7 +37,9 @@ fun JamaCheckInDialog(
     locationKey: String,
     jamaCheckInUseCase: JamaCheckInUseCase,
     onDismissRequest: () -> Unit,
-    onSuccess: (JamaCheckInResult) -> Unit
+    onSuccess: (JamaCheckInResult) -> Unit,
+    onPreview: (suspend () -> JamaCheckInResult)? = null,
+    onExecute: (suspend (JamaType, Boolean, Boolean) -> JamaCheckInResult)? = null
 ) {
 
     key(
@@ -99,7 +101,7 @@ fun JamaCheckInDialog(
 
             try {
 
-                preview = jamaCheckInUseCase.preview(
+                preview = onPreview?.invoke() ?: jamaCheckInUseCase.preview(
                     profileId = profileId,
                     prayerDate = prayerDate,
                     pair = pair,
@@ -294,7 +296,7 @@ fun JamaCheckInDialog(
 
                                 val result = try {
 
-                                    jamaCheckInUseCase.execute(
+                                    onExecute?.invoke(expectedType, firstSelected, secondSelected) ?: jamaCheckInUseCase.execute(
                                         profileId = profileId,
                                         prayerDate = prayerDate,
                                         pair = pair,

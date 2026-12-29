@@ -1,4 +1,5 @@
 
+
 package lat.pam.muslimculture.ui.home
 
 import androidx.compose.foundation.Image
@@ -20,6 +21,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -35,6 +39,18 @@ import lat.pam.muslimculture.data.repository.PrayerRepository
 import lat.pam.muslimculture.domain.prayer.PrayerScheduleStore
 import lat.pam.muslimculture.domain.prayer.PrayerTimeCalculator
 import lat.pam.muslimculture.ui.components.SenjaPanel
+import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
+import lat.pam.muslimculture.domain.worship.WorshipCoordinator
+import lat.pam.muslimculture.domain.prayer.PrayerOccurrence
+import lat.pam.muslimculture.domain.checkin.CheckInResult
+import lat.pam.muslimculture.ui.checkin.PrayerCheckInDialog
+import lat.pam.muslimculture.ui.udzur.UdzurModeToggle
+import lat.pam.muslimculture.ui.safar.SafarModeToggle
+import lat.pam.muslimculture.ui.safar.JamaCheckInDialog
+import lat.pam.muslimculture.domain.safar.JamaPair
+import lat.pam.muslimculture.domain.safar.JamaCheckInUseCase
+import lat.pam.muslimculture.domain.safar.JamaCheckInResult
+import lat.pam.muslimculture.domain.safar.JamaCheckInStatus
 import lat.pam.muslimculture.ui.location.LocationPermissionControl
 import java.io.IOException
 import java.time.Instant
@@ -90,10 +106,17 @@ fun HomeScreen(
         mutableLongStateOf(System.currentTimeMillis())
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             nowMillis = System.currentTimeMillis()
-            delay(1000L)
+            resumeVersion++
+            while (true) {
+                nowMillis = System.currentTimeMillis()
+                delay(1000L)
+            }
         }
     }
 
@@ -104,6 +127,8 @@ fun HomeScreen(
     val today = Instant.ofEpochMilli(nowMillis)
         .atZone(zone)
         .toLocalDate()
+
+    val worship = rememberHomeWorshipState(profileId, today)
 
     val timeline = remember(
         location?.latitude,
@@ -126,19 +151,19 @@ fun HomeScreen(
         )
     }
 
-    var storageReady by remember(profileId, timeline) {
-        mutableStateOf(false)
-    }
-
-    var storageError by remember(profileId, timeline) {
-        mutableStateOf(false)
-    }
-
     var retryStorage by remember(profileId, timeline) {
         mutableIntStateOf(0)
     }
 
-    LaunchedEffect(profileId, timeline, retryStorage) {
+    var storageReady by remember(profileId, timeline, resumeVersion, retryStorage) {
+        mutableStateOf(false)
+    }
+
+    var storageError by remember(profileId, timeline, resumeVersion, retryStorage) {
+        mutableStateOf(false)
+    }
+
+    LaunchedEffect(profileId, timeline, resumeVersion, retryStorage) {
         val id = profileId ?: return@LaunchedEffect
         val calculated = timeline ?: return@LaunchedEffect
 
@@ -168,6 +193,177 @@ fun HomeScreen(
     val status = timeline?.statusAt(nowMillis)
     val nextPrayer = status?.next?.schedule
     val activePrayer = status?.active?.schedule
+    val activeOccurrence = status?.active
+    val activeWorship = rememberHomeWorshipState(profileId, activeOccurrence?.date ?: today)
+    val modePreferences = remember(context) { PreferencesRepository(context) }
+    val coordinator = remember(context) {
+        WorshipCoordinator(
+            MuslimCultureDatabase.getInstance(context),
+            modePreferences
+        )
+    }
+    var recoveryMessage by remember(profileId, timeline) { mutableStateOf<String?>(null) }
+    var retryRecovery by remember(profileId, timeline) { mutableIntStateOf(0) }
+    LaunchedEffect(profileId, timeline, resumeVersion, storageReady, retryRecovery, activeOccurrence?.date, activeOccurrence?.schedule?.type) {
+        val id = profileId ?: return@LaunchedEffect
+        if (!storageReady || timeline == null) return@LaunchedEffect
+        try {
+            val result = coordinator.refreshStreaks(id, currentZone = zone)
+            recoveryMessage = result.recoveryMessage()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            recoveryMessage = "Pembaruan streak gagal. Silakan coba lagi."
+        }
+    }
+    var selected by remember(profileId, timeline, resumeVersion) {
+        mutableStateOf<PrayerOccurrence?>(null)
+    }
+
+    val canCheckIn = profileId != null && storageReady && !storageError &&
+        !activeWorship.isLoading && !activeWorship.hasError &&
+        activeOccurrence != null && activeOccurrence.schedule.type !in activeWorship.completedPrayers
+
+    var safarActive by remember(profileId) { mutableStateOf(false) }
+    LaunchedEffect(profileId, modePreferences) {
+        val id = profileId ?: return@LaunchedEffect
+        try {
+            modePreferences.observePreferences(id).collect { safarActive = it.isSafarActive }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            safarActive = false
+        }
+    }
+    val jamaPair = when (activeOccurrence?.schedule?.type) {
+        PrayerType.DZUHUR, PrayerType.ASHAR -> JamaPair.DZUHUR_ASHAR
+        PrayerType.MAGHRIB, PrayerType.ISYA -> JamaPair.MAGHRIB_ISYA
+        else -> null
+    }
+    val jamaUseCase = remember(context, modePreferences) {
+        JamaCheckInUseCase(MuslimCultureDatabase.getInstance(context), modePreferences)
+    }
+    var jamaTarget by remember(profileId, timeline, resumeVersion, safarActive) {
+        mutableStateOf<Pair<PrayerOccurrence, JamaPair>?>(null)
+    }
+    val canJama = safarActive && canCheckIn && jamaPair != null &&
+        jamaPair.firstPrayer !in activeWorship.completedPrayers &&
+        jamaPair.secondPrayer !in activeWorship.completedPrayers
+    val pendingJama = jamaTarget
+    if (pendingJama != null && profileId != null && safarActive) {
+        val (occurrence, pair) = pendingJama
+
+        fun validateJamaTarget(): JamaCheckInResult? {
+            if (!safarActive) {
+                return JamaCheckInResult(JamaCheckInStatus.SAFAR_INACTIVE)
+            }
+
+            if (!storageReady || storageError) {
+                return JamaCheckInResult(JamaCheckInStatus.SCHEDULE_NOT_FOUND)
+            }
+
+            val confirmationTime = System.currentTimeMillis()
+            val confirmationDate = Instant.ofEpochMilli(confirmationTime)
+                .atZone(zone)
+                .toLocalDate()
+
+            if (confirmationDate != today) {
+                return JamaCheckInResult(JamaCheckInStatus.INVALID_SCHEDULE)
+            }
+
+            val current = timeline?.statusAt(confirmationTime)?.active
+
+            if (
+                current == null ||
+                current.date != occurrence.date ||
+                current.locationKey != occurrence.locationKey ||
+                current.schedule.type !in setOf(pair.firstPrayer, pair.secondPrayer)
+            ) {
+                return JamaCheckInResult(JamaCheckInStatus.TOO_LATE)
+            }
+
+            return null
+        }
+
+        JamaCheckInDialog(
+            profileId = profileId,
+            prayerDate = occurrence.date,
+            pair = pair,
+            locationKey = occurrence.locationKey,
+            jamaCheckInUseCase = jamaUseCase,
+            onDismissRequest = { jamaTarget = null },
+            onSuccess = { jamaTarget = null },
+            onPreview = {
+                validateJamaTarget() ?: coordinator.previewJama(
+                    profileId,
+                    occurrence.date,
+                    pair,
+                    occurrence.locationKey
+                )
+            },
+            onExecute = execute@{ expected, first, second ->
+                validateJamaTarget()?.let {
+                    return@execute it
+                }
+
+                val action = coordinator.checkInJama(
+                    profileId = profileId,
+                    prayerDate = occurrence.date,
+                    pair = pair,
+                    locationKey = occurrence.locationKey,
+                    expectedJamaType = expected,
+                    isFirstPrayerCongregation = first,
+                    isSecondPrayerCongregation = second,
+                    currentZone = zone
+                )
+                if (action.result.status == JamaCheckInStatus.SUCCESS) {
+                    recoveryMessage = action.streakRefresh?.recoveryMessage()
+                }
+                action.result
+            }
+        )
+    }
+    val target = selected
+    if (target != null && profileId != null) {
+        key(profileId, target) {
+            PrayerCheckInDialog(
+                prayerType = target.schedule.type,
+                prayerDate = target.date,
+                onDismissRequest = { selected = null },
+                onConfirm = { congregation ->
+                    val confirmationTime = System.currentTimeMillis()
+                    val confirmationDate = Instant.ofEpochMilli(confirmationTime)
+                        .atZone(zone)
+                        .toLocalDate()
+
+                    val current = if (
+                        storageReady &&
+                        !storageError &&
+                        confirmationDate == today
+                    ) {
+                        timeline?.statusAt(confirmationTime)?.active
+                    } else {
+                        null
+                    }
+                    if (current != target) {
+                        CheckInResult.TOO_LATE
+                    } else {
+                        val action = coordinator.checkIn(
+                            profileId = profileId,
+                            prayerDate = target.date,
+                            prayerType = target.schedule.type,
+                            locationKey = target.locationKey,
+                            isCongregation = congregation,
+                            currentZone = zone
+                        )
+                        recoveryMessage = action.streakRefresh?.recoveryMessage()
+                        action.result
+                    }
+                },
+                onSuccess = { selected = null }
+            )
+        }
+    }
 
     val remaining = nextPrayer?.let {
         ((it.timeMillis - nowMillis) / 1000)
@@ -192,6 +388,7 @@ fun HomeScreen(
         today.plusDays(1)
     } else today
 
+    val visibleWorship = rememberHomeWorshipState(profileId, visibleDate)
     val dateFormatter = DateTimeFormatter.ofPattern(
         "EEEE, d MMMM yyyy",
         Locale.forLanguageTag("id-ID")
@@ -355,6 +552,61 @@ fun HomeScreen(
             }
         }
 
+        if (profileId != null) {
+            item {
+                UdzurModeToggle(
+                    profileId = profileId,
+                    preferencesRepository = modePreferences,
+                    currentZone = { if (storageReady && timeline != null) zone else null }
+                )
+            }
+        }
+        if (profileId != null) {
+            item {
+                SafarModeToggle(
+                    profileId = profileId,
+                    preferencesRepository = modePreferences
+                )
+            }
+        }
+        item {
+            SenjaPanel {
+                Text("Check-in shalat", style = MaterialTheme.typography.titleMedium)
+                if (activeOccurrence != null) {
+                    Text("${activeOccurrence.schedule.type.displayName} - ${activeOccurrence.date}")
+                    when {
+                        activeWorship.isLoading -> Text("Memuat data ibadah...")
+                        activeWorship.hasError -> Text("Gagal membaca data ibadah.", color = cs.error)
+                        activeOccurrence.schedule.type in activeWorship.completedPrayers -> Text("Sudah tercatat")
+                        else -> Button(
+                            onClick = { selected = activeOccurrence },
+                            enabled = canCheckIn,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Check-in ${activeOccurrence.schedule.type.displayName}") }
+                    }
+                } else {
+                    Text("Tidak ada waktu shalat aktif.")
+                }
+                if (safarActive && jamaPair != null && activeOccurrence != null) {
+                    OutlinedButton(
+                        onClick = { jamaTarget = activeOccurrence to jamaPair },
+                        enabled = canJama,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Jama' ${jamaPair.firstPrayer.displayName} dan ${jamaPair.secondPrayer.displayName}")
+                    }
+                }
+                recoveryMessage?.let { message ->
+                    Text(message, color = cs.onSurfaceVariant)
+                    TextButton(
+                        enabled = storageReady && !storageError,
+                        onClick = { retryRecovery++ }
+                    ) {
+                        Text("Perbarui streak")
+                    }
+                }
+            }
+        }
         item {
             Row(
                 Modifier.fillMaxWidth(),
@@ -362,15 +614,63 @@ fun HomeScreen(
             ) {
                 StreakStatus(
                     "Api Oranye",
+                    value = if (worship.isLoading || worship.hasError) "--"
+                        else "${worship.orangeStreak} hari",
                     Color(0xFFF97316),
                     Modifier.weight(1f)
                 )
 
                 StreakStatus(
                     "Api Biru",
+                    value = if (worship.isLoading || worship.hasError) "--"
+                        else "${worship.blueStreak} kali",
                     Color(0xFF60A5FA),
                     Modifier.weight(1f)
                 )
+            }
+        }
+
+        item {
+            SenjaPanel {
+                Text(
+                    "Progress ibadah hari ini",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                when {
+                    worship.isLoading -> {
+                        Text("Memuat data ibadah...")
+                    }
+
+                    worship.hasError -> {
+                        Text(
+                            "Gagal membaca data ibadah.",
+                            color = cs.error
+                        )
+                    }
+
+                    else -> {
+                        Text(
+                            "${worship.completedCount}/5 shalat",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+
+                        LinearProgressIndicator(
+                            progress = {
+                                worship.completedCount / 5f
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Text(
+                            if (worship.completedCount == 5)
+                                "Seluruh shalat hari ini tercatat."
+                            else
+                                "${5 - worship.completedCount} shalat belum tercatat.",
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 
@@ -477,14 +777,12 @@ fun HomeScreen(
                         )
                     }
 
-                    if (
-                        prayer.timeMillis ==
-                        nextPrayer?.timeMillis
-                    ) {
+                    visibleWorship.rowStatus(prayer, status, nowMillis)?.let { row ->
                         Text(
-                            "Berikutnya",
-                            color = cs.primary,
-                            style = MaterialTheme.typography.labelMedium
+                            row.label,
+                            color = if (row == PrayerRowStatus.EXPIRED) cs.onSurfaceVariant else cs.primary,
+                            style = if (row == PrayerRowStatus.RECORDED) LocalTextStyle.current
+                                else MaterialTheme.typography.labelMedium
                         )
                     }
                 }
@@ -493,7 +791,7 @@ fun HomeScreen(
 
         item {
             Text(
-                "Pencatatan ibadah dan streak belum diaktifkan.",
+                "Data ibadah tersimpan secara lokal.",
                 color = cs.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -504,6 +802,7 @@ fun HomeScreen(
 @Composable
 private fun StreakStatus(
     title: String,
+    value: String,
     tint: Color,
     modifier: Modifier = Modifier
 ) {
@@ -516,7 +815,7 @@ private fun StreakStatus(
         )
 
         Text(
-            "--",
+            value,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.headlineSmall
         )

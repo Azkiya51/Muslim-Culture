@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -29,13 +30,21 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import lat.pam.muslimculture.data.local.preferences.PreferencesRepository
 import lat.pam.muslimculture.domain.udzur.UdzurHistory
+import lat.pam.muslimculture.data.local.database.MuslimCultureDatabase
+import lat.pam.muslimculture.domain.worship.WorshipCoordinator
+import java.time.ZoneId
 
 @Composable
 fun UdzurModeToggle(
     profileId: String,
     preferencesRepository: PreferencesRepository,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    currentZone: (suspend () -> ZoneId?)? = null
 ) {
+    val context = LocalContext.current.applicationContext
+    val coordinator = remember(context, preferencesRepository) {
+        WorshipCoordinator(MuslimCultureDatabase.getInstance(context), preferencesRepository)
+    }
     key(profileId, preferencesRepository) {
 
         val scope = rememberCoroutineScope()
@@ -95,10 +104,23 @@ fun UdzurModeToggle(
 
                     scope.launch {
                         try {
-                            preferencesRepository.setUdzurActive(
+                            var contextFailed = false
+                            val zone = try {
+                                currentZone?.invoke()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                contextFailed = true
+                                null
+                            }
+                            val refresh = coordinator.setUdzurActive(
                                 profileId = profileId,
-                                active = requestedActive
+                                active = requestedActive,
+                                currentZone = zone
                             )
+                            if (refresh.hasFailure || contextFailed) {
+                                saveError = "Mode Udzur tersimpan, tetapi pembaruan streak gagal."
+                            }
 
                             history = preferencesRepository
                                 .getUdzurHistory(profileId)
