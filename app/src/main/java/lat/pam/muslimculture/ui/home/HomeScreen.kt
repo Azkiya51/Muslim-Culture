@@ -527,12 +527,40 @@ fun HomeScreen(
                         style = MaterialTheme.typography.headlineSmall
                     )
 
-                    Text(
-                        nextPrayer?.formattedTime ?: "--:--",
-                        color = Color.White,
-                        fontSize = 44.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+
+                    val formattedPrayerTime = nextPrayer?.formattedTime
+
+                    val timeLabel = formattedPrayerTime
+                        ?.substringBefore(' ')
+                        ?: "--:--"
+
+                    val zoneLabel = formattedPrayerTime
+                        ?.substringAfter(' ', "")
+                        .orEmpty()
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = timeLabel,
+                            color = Color.White,
+                            style = MaterialTheme.typography.headlineLarge,
+                            fontSize = 44.sp,
+                            lineHeight = 52.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        if (zoneLabel.isNotBlank()) {
+                            Text(
+                                text = zoneLabel,
+                                color = Color(0xFFDAE5EF),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
 
                     if (nextPrayer != null) {
                         Text(
