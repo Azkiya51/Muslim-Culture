@@ -204,9 +204,9 @@ fun MuslimCultureApp(
                                                         "dan tidak pernah dibagikan ke anggota Circle.\n\n" +
                                                         "Mode Udzur dan Safar disimpan lokal, tidak dikirim ke Firestore. " +
                                                         "Jika Anda masuk, check-in dan streak disinkronkan secara terisolasi. " +
-                                                        "Kontak privat penghapusan eksternal belum ditetapkan. Anda dapat meminta " +
-                                                        "penghapusan akun melalui menu Pengaturan → Hapus akun atau " +
-                                                        "melalui dokumen Kebijakan Privasi & Penghapusan Akun."
+                                                        "Penghapusan akun dapat diminta melalui menu Pengaturan → Hapus akun " +
+                                                        "atau dari luar aplikasi melalui email ahmadfadhilahgumantara@gmail.com. " +
+                                                        "Jangan kirim kata sandi, OTP, atau token melalui email."
                                                 )
                                             },
                                             confirmButton = {
@@ -214,12 +214,12 @@ fun MuslimCultureApp(
                                                 Column(horizontalAlignment = Alignment.End) {
                                                     TextButton(onClick = {
                                                         privacyContext.startActivity(
-                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/8c6e95c/docs/PRIVACY_POLICY.md"))
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://azkiya51.github.io/Muslim-Culture/"))
                                                         )
                                                     }) { Text("Buka kebijakan privasi lengkap") }
                                                     TextButton(onClick = {
                                                         privacyContext.startActivity(
-                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Azkiya51/Muslim-Culture/blob/8c6e95c/docs/account-deletion.html"))
+                                                            Intent(Intent.ACTION_VIEW, Uri.parse("https://azkiya51.github.io/Muslim-Culture/account-deletion.html"))
                                                         )
                                                     }) { Text("Informasi penghapusan akun") }
                                                     TextButton(onClick = { showPrivacyDialog = false }) { Text("Tutup") }

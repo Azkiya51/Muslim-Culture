@@ -25,7 +25,12 @@ Dokumen ini menjelaskan cara pengguna meminta penghapusan akun dan data terkait 
 
 > **Peringatan:** GitHub Issues bersifat publik. **Jangan meminta pengguna mengirimkan email, password, UID, atau data pribadi melalui GitHub Issues.**
 
-- **Status saat ini:** **BLOCKER sebelum rilis publik** — jalur permintaan penghapusan akun eksternal belum tersedia. Pemilik proyek perlu menyediakan alamat email kontak resmi privat atau formulir privat sebelum publikasi di Google Play.
+- **URL permintaan eksternal:** https://azkiya51.github.io/Muslim-Culture/account-deletion.html
+- **Kontak:** [ahmadfadhilahgumantara@gmail.com](mailto:ahmadfadhilahgumantara@gmail.com?subject=Permintaan%20Penghapusan%20Akun%20Muslim%20Culture).
+- **Prosedur pengguna:** Kirim email dengan subjek `Permintaan Penghapusan Akun Muslim Culture` dan alamat email yang terdaftar. Pengguna tidak harus menginstal ulang aplikasi. Tim memverifikasi kepemilikan secara privat, memproses penghapusan, dan memberikan konfirmasi. Jangan meminta kata sandi, OTP, token, atau UID lewat email.
+- **Prosedur internal (wajib dikonfirmasi dan diuji sebelum rilis):** PIC kontak mencatat permintaan secara privat, memverifikasi penguasaan alamat email terdaftar melalui tantangan konfirmasi yang dikirim ke kotak surat terdaftar (jangan hanya percaya alamat From), dan mengeskalasi kasus tidak bisa mengakses email ke metode verifikasi alternatif yang aman. Setelah verifikasi, PIC Firebase yang berwenang memastikan UID cocok dengan akun yang diverifikasi dan menjalankan proses penghapusan server yang telah direview, dengan deletion lock, penghapusan rekursif data cloud, dan Auth deletion sesuai `deleteAccountCore.js`. Jangan menghapus Auth saja dan jangan membuka endpoint administratif ke publik. Jika akun menjadi pemilik Circle, selesaikan kepemilikan bersama pengguna. Konfirmasi hanya setelah penghapusan server berhasil. Uji alur dengan akun pengujian sebelum menyatakan saluran eksternal operasional.
+- **Data lokal:** Penghapusan eksternal tidak dapat membersihkan perangkat dari jarak jauh; pengguna dapat menghapus semua penyimpanan aplikasi melalui pengaturan Android, termasuk data guest. Tidak perlu memasang ulang aplikasi.
+- **Retensi email:** Gunakan korespondensi hanya untuk verifikasi dan penanganan permintaan; simpan hanya selama diperlukan, kecuali retensi yang diperlukan untuk keamanan atau kewajiban hukum.
 
 ## 3. Cakupan Penghapusan Data & Retensi
 
