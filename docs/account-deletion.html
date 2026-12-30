@@ -72,10 +72,25 @@
     <p>Tombstone <code>completed</code> pada <code>/deletionLocks/{uid}</code> dipertahankan permanen agar token atau worker lama tidak dapat membuat ulang data akun yang dihapus.</p>
 
     <h2>2. Permintaan Hapus Akun dari Luar Aplikasi</h2>
+    <p>Anda dapat mengajukan penghapusan akun dan data Muslim Culture tanpa harus memasang ulang aplikasi.</p>
     <div class="warn">
       <strong>Peringatan Keamanan:</strong> Jangan pernah mengirimkan alamat email, kata sandi, UID, atau data pribadi melalui GitHub Issues atau forum publik.
     </div>
-    <p><strong>Status: BLOCKER sebelum rilis Google Play.</strong> Tim belum menetapkan email atau formulir privat resmi. Saluran permintaan eksternal belum tersedia; halaman ini belum dipublikasikan pada URL publik resmi.</p>
+    <ol>
+      <li>Kirim email ke <a href="mailto:ahmadfadhilahgumantara@gmail.com?subject=Permintaan%20Penghapusan%20Akun%20Muslim%20Culture">ahmadfadhilahgumantara@gmail.com</a> dengan subjek <strong>Permintaan Penghapusan Akun Muslim Culture</strong>.</li>
+      <li>Sebutkan alamat email yang terdaftar pada akun Muslim Culture dan permintaan untuk menghapus akun beserta data terkait. Jika memungkinkan, kirim dari alamat email terdaftar.</li>
+      <li>Tim akan menghubungi alamat terdaftar untuk memverifikasi kepemilikan akun secara privat. Jika Anda tidak lagi memiliki akses ke email terdaftar, hubungi tim untuk membahas verifikasi alternatif yang aman. Jangan pernah mengirim password, kode OTP, atau token autentikasi.</li>
+      <li>Setelah kepemilikan terverifikasi, tim yang berwenang memproses penghapusan akun dan data terkait di Firebase secara permanen, kemudian memberikan konfirmasi melalui email. Anda tidak perlu menginstal ulang aplikasi.</li>
+    </ol>
+
+    <h2>3. Data yang Dihapus dan Dipertahankan</h2>
+    <ul>
+      <li><strong>Dihapus:</strong> akun Firebase Authentication, profil, riwayat check-in shalat, streak, token perangkat yang tersimpan di profil, serta keanggotaan dan progres Circle jika ada.</li>
+      <li><strong>Dipertahankan:</strong> catatan keamanan penghapusan (tombstone berstatus completed, berisi pengidentifikasi akun dan metadata proses; tanpa riwayat ibadah) secara permanen untuk mencegah data lama dibuat kembali.</li>
+      <li><strong>Data lokal:</strong> penghapusan dari luar aplikasi tidak dapat menghapus data pada perangkat secara jarak jauh. Jika aplikasi masih terpasang, hapus data aplikasi melalui pengaturan penyimpanan Android untuk menghapus seluruh data lokal pada perangkat tersebut, termasuk data guest. Jika dihapus dari dalam aplikasi, hanya data lokal milik akun terkait yang dibersihkan; data guest dan cache jadwal dipertahankan.</li>
+      <li><strong>Korespondensi permintaan:</strong> dipertahankan selama diperlukan untuk verifikasi dan penanganan permintaan, kecuali retensi yang diperlukan untuk keamanan atau kewajiban hukum.</li>
+    </ul>
+    <p>Untuk pertanyaan privasi, hubungi <a href="mailto:ahmadfadhilahgumantara@gmail.com">ahmadfadhilahgumantara@gmail.com</a> atau baca <a href="index.html">Kebijakan Privasi Muslim Culture</a>.</p>
   </main>
 </body>
 </html>
