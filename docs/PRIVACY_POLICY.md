@@ -1,8 +1,8 @@
 # Kebijakan Privasi — Muslim Culture
 
-**Tanggal Berlaku:** 2026-12-27
-**Terakhir Diperbarui:** 2026-12-27
-**Aplikasi:** Muslim Culture (`lat.pam.muslimculture`)
+**Tanggal Berlaku:** 2026-12-30
+**Terakhir Diperbarui:** 2026-12-30
+**Aplikasi:** Muslim Culture (`app.project.appkelompokbktbkr`)
 
 ## 1. Pendahuluan
 
@@ -23,7 +23,7 @@ Kami hanya mengakses data yang diperlukan agar fitur aplikasi berfungsi:
    - **Koordinat GPS presisi Anda tidak pernah dikirim ke server Circle atau dibagikan kepada anggota lain.**
 4. **Preferensi & Token Perangkat:**
    - Pengaturan alarm/notifikasi shalat disimpan secara lokal.
-   - Jika token perangkat FCM disimpan, token berada di `/users/{uid}/devices/{deviceId}` untuk notifikasi.
+   - Firebase Cloud Messaging dapat menggunakan Firebase installation ID (FID) dan token notifikasi untuk menyediakan layanan perangkat. Jika token FCM disimpan oleh aplikasi, token berada di `/users/{uid}/devices/{deviceId}` untuk notifikasi. Firebase Authentication memproses alamat IP untuk keamanan dan pencegahan penyalahgunaan saat autentikasi.
    - Jadwal shalat lokal menyimpan waktu, tanggal, zona waktu, profileId, dan locationKey turunan sebagai cache offline. Jadwal tidak dikirim ke Firestore dan dipertahankan setelah penghapusan akun agar aplikasi tetap berfungsi offline.
 
 ## 3. Penyimpanan & Keamanan Data
@@ -31,7 +31,8 @@ Kami hanya mengakses data yang diperlukan agar fitur aplikasi berfungsi:
 - **Offline-first:** Data ibadah utama disimpan secara lokal di database perangkat (Room & DataStore).
 - **Backup Otomatis Dinonaktifkan:** `android:allowBackup="false"` diterapkan untuk mencegah penyalinan data sensitif ibadah ke cloud backup otomatis Android atau transfer antarperangkat.
 - **Isolasi Antar Akun:** Akses data di Cloud Firestore dilindungi aturan keamanan (`firestore.rules`) sehingga hanya pemilik akun (`request.auth.uid == uid`) yang dapat mengakses data pribadinya.
-- **Privasi Circle:** Anggota Circle hanya dapat melihat ringkasan progres terbatas (`dailyOrangeStreak`, `onTimeBlueStreak`, `hasPrayedCurrentTime`, `updatedAt`), bukan lokasi GPS, bukan email, dan bukan riwayat Mode Udzur.
+- **Privasi Circle:** Fitur Circle belum tersedia bagi pengguna pada rilis awal ini. Kebijakan akan diperbarui sebelum fitur berbagi antar pengguna tersebut diaktifkan.
+- **Enkripsi dalam perjalanan:** Koneksi release ke Firebase menggunakan HTTPS/TLS.
 
 ## 4. Berbagi Data dengan Pihak Ketiga
 
@@ -43,9 +44,11 @@ Kami **tidak menjual** atau menyewakan data pribadi Anda. Aplikasi menggunakan l
 - **Data akun cloud** disimpan selama akun Anda aktif.
 - Anda dapat meminta **penghapusan akun dan data terkait** melalui dua jalur:
   1. **Dari dalam aplikasi (sudah tersedia):** Buka **Pengaturan → Hapus akun**, lalu konfirmasi kata sandi untuk memverifikasi kepemilikan akun.
-  2. **Dari luar aplikasi (belum tersedia — BLOCKER sebelum rilis Google Play):** Tim belum menetapkan email/formulir privat resmi. Jangan kirim kata sandi, UID, atau data pribadi melalui GitHub Issues atau forum publik.
+  2. **Dari luar aplikasi:** Ajukan permintaan ke [ahmadfadhilahgumantara@gmail.com](mailto:ahmadfadhilahgumantara@gmail.com?subject=Permintaan%20Penghapusan%20Akun%20Muslim%20Culture). Tim memverifikasi kepemilikan akun secara privat, memproses permintaan dan mengirim konfirmasi. Pengguna tidak perlu menginstal ulang aplikasi. Jangan kirim kata sandi, OTP, token, atau data pribadi melalui GitHub Issues atau forum publik.
+- Penghapusan eksternal menghapus data server, tetapi tidak dapat menghapus penyimpanan pada perangkat secara jarak jauh. Pengguna dapat menghapus seluruh data aplikasi melalui pengaturan penyimpanan Android; tindakan ini juga menghapus data guest pada perangkat tersebut.
+- Korespondensi permintaan digunakan untuk verifikasi dan penanganan dan disimpan selama diperlukan, kecuali retensi yang diperlukan untuk keamanan atau kewajiban hukum.
 
-Detail lengkap prosedur dan catatan retensi dapat dilihat pada [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
+Detail lengkap prosedur dan catatan retensi dapat dilihat pada [halaman penghapusan akun](https://azkiya51.github.io/Muslim-Culture/account-deletion.html) dan [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md).
 
 ## 6. Kontak Penanggung Jawab
 
@@ -53,6 +56,7 @@ Jika Anda memiliki pertanyaan terkait privasi atau ingin mengajukan permintaan d
 
 - **Penanggung Jawab Privasi:** Tim Muslim Culture — PIC D (Arham / `@ArhamMahasin`)
 - **Repositori Resmi:** https://github.com/Azkiya51/Muslim-Culture
-- **Kontak Privat Permintaan Data / Penghapusan Akun:** Belum ditetapkan oleh tim; permintaan eksternal belum tersedia.
+- **Kontak Privat Permintaan Data / Penghapusan Akun:** [ahmadfadhilahgumantara@gmail.com](mailto:ahmadfadhilahgumantara@gmail.com)
+- **Kebijakan Privasi publik:** https://azkiya51.github.io/Muslim-Culture/
 
-Deletion lock `/deletionLocks/{uid}` dengan status `completed` dipertahankan permanen tanpa akses client. Tombstone ini tidak berisi riwayat ibadah; retensi UID/status diperlukan untuk menolak penulisan ulang dari token atau worker lama setelah data akun dihapus.
+Deletion lock `/deletionLocks/{uid}` dengan status `completed` dipertahankan permanen tanpa akses client. Tombstone ini tidak berisi riwayat ibadah; retensi pengidentifikasi akun, status, dan metadata proses penghapusan diperlukan untuk menolak penulisan ulang dari token atau worker lama setelah data akun dihapus.
